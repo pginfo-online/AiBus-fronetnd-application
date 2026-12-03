@@ -366,11 +366,15 @@ function BookingConfirmation() {
     ? Number(rawTotalParam)
     : Math.max(1, calculatedBaseFare + calculatedTax - discountAmount + insuranceAmount);
 
-  const displayDate = formatTripDate(date || selectedBus.date);
+  const reviewJourneyDate = date || selectedBus.date;
+  const reviewDepartureTime = selectedBus.departureTime || "21:30";
+  const reviewArrivalTime = selectedBus.arrivalTime || "07:30";
+  const reviewDuration = selectedBus.duration || "10h 00m";
+  const displayDate = formatTripDate(reviewJourneyDate);
   const arrivalDateStr = getArrivalDateStr(
-    date || selectedBus.date,
-    selectedBus.departureTime,
-    selectedBus.arrivalTime
+    reviewJourneyDate,
+    reviewDepartureTime,
+    reviewArrivalTime
   );
 
   const selectedPickup = location.state?.pickup;
@@ -543,6 +547,10 @@ function BookingConfirmation() {
         newBooking = await bookingService.createBooking({
           bus: {
             ...selectedBus,
+            date: reviewJourneyDate,
+            departureTime: reviewDepartureTime,
+            arrivalTime: reviewArrivalTime,
+            duration: reviewDuration,
             busId: currentHoldBusId,
             routeBusId: currentHoldBusId,
             id: currentHoldBusId,
@@ -583,6 +591,10 @@ function BookingConfirmation() {
               newBooking = await bookingService.createBooking({
                 bus: {
                   ...selectedBus,
+                  date: reviewJourneyDate,
+                  departureTime: reviewDepartureTime,
+                  arrivalTime: reviewArrivalTime,
+                  duration: reviewDuration,
                   busId: currentHoldBusId,
                   routeBusId: currentHoldBusId,
                   id: currentHoldBusId,
@@ -796,7 +808,7 @@ function BookingConfirmation() {
                 <div className="ticket-timeline-row">
                   {/* Departure Node */}
                   <div className="timeline-station departure">
-                    <div className="luxury-station-time">{selectedBus.departureTime || "21:30"}</div>
+                    <div className="luxury-station-time">{reviewDepartureTime}</div>
                     <h4 className="station-city">{resolvedFromCity}</h4>
                     <span className="station-date">{displayDate}</span>
                     <div className="station-point-pill" title={pickupPoint.PickupName}>
@@ -809,7 +821,7 @@ function BookingConfirmation() {
                   <div className="timeline-track-center">
                     <div className="duration-pill-tag">
                       <Clock size={12} />
-                      <span>{selectedBus.duration || "10h 00m"}</span>
+                      <span>{reviewDuration}</span>
                     </div>
                     <div className="route-visual-line">
                       <span className="track-dot start" />
@@ -821,7 +833,7 @@ function BookingConfirmation() {
 
                   {/* Arrival Node */}
                   <div className="timeline-station arrival">
-                    <div className="luxury-station-time">{selectedBus.arrivalTime || "07:30"}</div>
+                    <div className="luxury-station-time">{reviewArrivalTime}</div>
                     <h4 className="station-city">{resolvedToCity}</h4>
                     <span className="station-date">{arrivalDateStr}</span>
                     <div className="station-point-pill" title={dropoffPoint.DropoffName}>

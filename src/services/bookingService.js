@@ -50,8 +50,8 @@ function extractCleanTime(val, fallback = "08:00") {
 }
 
 function mapBackendBooking(b) {
-  const depTime = extractCleanTime(b.pickupTime || b.departureTime || b.bus?.departureTime, "13:00");
-  const arrTime = extractCleanTime(b.dropoffTime || b.arrivalTime || b.bus?.arrivalTime, "22:00");
+  const depTime = extractCleanTime(b.bus?.departureTime || b.departureTime || b.pickupTime, "13:00");
+  const arrTime = extractCleanTime(b.bus?.arrivalTime || b.arrivalTime || b.dropoffTime, "22:00");
 
   const seatsList = (
     b.selectedSeats ||
@@ -100,7 +100,7 @@ function mapBackendBooking(b) {
       to: b.toCityName || b.destination || "Chennai",
       departureTime: depTime,
       arrivalTime: arrTime,
-      duration: calculateDuration(depTime, arrTime),
+      duration: b.bus?.duration || b.duration || calculateDuration(depTime, arrTime),
       date: b.journeyDate ? b.journeyDate.toString().slice(0, 10) : "",
       pickupLocation: b.pickupLocation || "Main Boarding Point",
       dropoffLocation: b.dropoffLocation || "City Dropoff Point",
@@ -135,6 +135,45 @@ function mapBackendBooking(b) {
     cancellationCharges: Number(b.cancellations?.[0]?.chargeAmt ?? 0),
     cancelledAt: b.cancelledAt || b.cancellations?.[0]?.createdAt || null,
   };
+}
+
+function bookingKeys(booking) {
+  return [
+    booking?.id,
+    booking?.bookingId,
+    booking?.bookingReference,
+    booking?.bookingNumber,
+    booking?.pnr,
+    booking?.pnrNumber,
+  ]
+    .filter(Boolean)
+    .map(String);
+}
+
+function mergeCachedJourneyDetails(booking, cachedBooking) {
+  if (!cachedBooking) return booking;
+
+  const cachedBus = cachedBooking.bus || {};
+  const bus = booking.bus || {};
+  return {
+    ...booking,
+    journeyDate: cachedBooking.journeyDate || cachedBus.date || booking.journeyDate,
+    bus: {
+      ...bus,
+      ...cachedBus,
+      date: cachedBus.date || cachedBooking.journeyDate || bus.date,
+      departureTime: cachedBus.departureTime || bus.departureTime,
+      arrivalTime: cachedBus.arrivalTime || bus.arrivalTime,
+      duration: cachedBus.duration || bus.duration,
+    },
+  };
+}
+
+function findCachedBooking(booking, cachedBookings = bookingService.getGuestBookings()) {
+  const keys = new Set(bookingKeys(booking));
+  return cachedBookings.find((cached) =>
+    bookingKeys(cached).some((key) => keys.has(key))
+  );
 }
 
 export const bookingService = {
@@ -495,7 +534,10 @@ export const bookingService = {
       const response = await api.get(`/api/v1/bookings/${bookingReference}`);
       const data = response.data?.data;
       if (data) {
-        const mapped = mapBackendBooking(data);
+        const mapped = mergeCachedJourneyDetails(
+          mapBackendBooking(data),
+          findCachedBooking(data)
+        );
         bookingService.saveGuestBooking(mapped);
         return mapped;
       }
@@ -577,29 +619,21 @@ export const bookingService = {
     const seenKeys = new Set();
     const merged = [];
 
-    const getKeys = (b) => {
-      const keys = [];
-      if (b.id) keys.push(String(b.id));
-      if (b.bookingId) keys.push(String(b.bookingId));
-      if (b.bookingReference) keys.push(String(b.bookingReference));
-      if (b.bookingNumber) keys.push(String(b.bookingNumber));
-      if (b.pnr && !String(b.pnr).startsWith("PNR-")) keys.push(String(b.pnr));
-      return keys;
-    };
-
     // Prioritize remote bookings
     for (const rb of remoteBookings) {
-      const keys = getKeys(rb);
+      const cachedBooking = findCachedBooking(rb, localBookings);
+      const enrichedBooking = mergeCachedJourneyDetails(rb, cachedBooking);
+      const keys = bookingKeys(enrichedBooking);
       const isSeen = keys.some((k) => seenKeys.has(k));
       if (!isSeen) {
         keys.forEach((k) => seenKeys.add(k));
-        merged.push(rb);
+        merged.push(enrichedBooking);
       }
     }
 
     // Add local bookings not already in remote
     for (const lb of localBookings) {
-      const keys = getKeys(lb);
+      const keys = bookingKeys(lb);
       const isSeen = keys.some((k) => seenKeys.has(k));
       if (!isSeen) {
         keys.forEach((k) => seenKeys.add(k));

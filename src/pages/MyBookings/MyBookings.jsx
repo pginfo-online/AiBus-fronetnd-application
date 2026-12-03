@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import bookingService from "../../services/bookingService";
 import authService from "../../services/authService";
+import { getArrivalDate } from "../../utils/journeyDetails";
 import "./MyBookings.css";
 
 const formatTripDate = (rawDate) => {
@@ -345,8 +346,12 @@ function MyBookings() {
 
               const depTime = formatTimeDisplay(booking.bus?.departureTime || booking.pickupTime, "13:03");
               const arrTime = formatTimeDisplay(booking.bus?.arrivalTime || booking.dropoffTime, "22:23");
-              const journeyDateStr = formatTripDate(booking.bus?.date || booking.journeyDate);
               const duration = booking.bus?.duration || "9h 20m";
+              const journeyDate = booking.bus?.date || booking.journeyDate;
+              const journeyDateStr = formatTripDate(journeyDate);
+              const arrivalDateStr = formatTripDate(
+                getArrivalDate(journeyDate, depTime, arrTime, duration) || journeyDate
+              );
 
               const fromCity = booking.bus?.from || booking.fromCityName || "Chennai";
               const toCity = booking.bus?.to || booking.toCityName || "Bangalore";
@@ -486,7 +491,7 @@ function MyBookings() {
                       <span className="node-point-name" title={dropoffLoc}>
                         {dropoffLoc}
                       </span>
-                      <span className="node-date-badge">{journeyDateStr}</span>
+                      <span className="node-date-badge">{arrivalDateStr}</span>
                     </div>
                   </div>
 

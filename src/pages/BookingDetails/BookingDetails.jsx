@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import bookingService from "../../services/bookingService";
 import authService from "../../services/authService";
+import { getArrivalDate } from "../../utils/journeyDetails";
 import "./BookingDetails.css";
 
 function formatTicketDate(dateStr, fallbackDate) {
@@ -9,8 +10,8 @@ function formatTicketDate(dateStr, fallbackDate) {
     const fb = fallbackDate && !String(fallbackDate).includes("Invalid") ? fallbackDate : new Date();
     const d = new Date(fb);
     return isNaN(d.getTime())
-      ? new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
-      : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+      ? new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" })
+      : d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
   }
 
   const clean = String(dateStr).trim().split(/[T ]/)[0];
@@ -20,7 +21,8 @@ function formatTicketDate(dateStr, fallbackDate) {
     const dateObj = new Date(y, m - 1, d);
     if (!isNaN(dateObj.getTime())) {
       return dateObj.toLocaleDateString("en-IN", {
-        day: "2-digit",
+        weekday: "short",
+        day: "numeric",
         month: "short",
         year: "numeric",
       });
@@ -32,7 +34,8 @@ function formatTicketDate(dateStr, fallbackDate) {
     const dateObj = new Date(y, m - 1, d);
     if (!isNaN(dateObj.getTime())) {
       return dateObj.toLocaleDateString("en-IN", {
-        day: "2-digit",
+        weekday: "short",
+        day: "numeric",
         month: "short",
         year: "numeric",
       });
@@ -42,7 +45,8 @@ function formatTicketDate(dateStr, fallbackDate) {
   const d = new Date(dateStr);
   if (!isNaN(d.getTime())) {
     return d.toLocaleDateString("en-IN", {
-      day: "2-digit",
+      weekday: "short",
+      day: "numeric",
       month: "short",
       year: "numeric",
     });
@@ -50,8 +54,8 @@ function formatTicketDate(dateStr, fallbackDate) {
 
   const fb = fallbackDate && !String(fallbackDate).includes("Invalid") ? new Date(fallbackDate) : new Date();
   return isNaN(fb.getTime())
-    ? new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
-    : fb.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    ? new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" })
+    : fb.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 }
 
 function formatBookedOn(dateVal) {
@@ -360,28 +364,35 @@ function BookingDetails() {
   const fromCity = gdsDetails?.FromCityName || booking.fromCityName || booking.bus?.from || "Bengaluru";
   const toCity = gdsDetails?.ToCityName || booking.toCityName || booking.bus?.to || "Chennai";
   const departureTime =
+    booking.bus?.departureTime ||
+    booking.departureTime ||
     (gdsDetails?.DepartureDateTime && gdsDetails.DepartureDateTime.includes(" ")
       ? gdsDetails.DepartureDateTime.split(" ")[1]?.slice(0, 5)
       : null) ||
     booking.pickupTime ||
-    booking.bus?.departureTime ||
     "21:30";
   const arrivalTime =
+    booking.bus?.arrivalTime ||
+    booking.arrivalTime ||
     (gdsDetails?.ArrivalDateTime && gdsDetails.ArrivalDateTime.includes(" ")
       ? gdsDetails.ArrivalDateTime.split(" ")[1]?.slice(0, 5)
       : null) ||
     booking.dropoffTime ||
-    booking.bus?.arrivalTime ||
     "06:30";
   const rawJourneyDate =
+    booking.bus?.date ||
+    booking.journeyDate ||
     (gdsDetails?.DepartureDateTime && gdsDetails.DepartureDateTime.includes(" ")
       ? gdsDetails.DepartureDateTime.split(" ")[0]
       : null) ||
     gdsDetails?.JourneyDate ||
-    booking.journeyDate ||
-    booking.bus?.date ||
     booking.createdAt;
   const journeyDate = formatTicketDate(rawJourneyDate, booking.createdAt);
+  const duration = booking.bus?.duration || booking.duration || gdsDetails?.Duration || "—";
+  const arrivalDate = formatTicketDate(
+    getArrivalDate(rawJourneyDate, departureTime, arrivalTime, duration) || rawJourneyDate,
+    booking.createdAt
+  );
 
   const pnrNumber =
     gdsDetails?.PNRNo ||
@@ -702,7 +713,9 @@ function BookingDetails() {
               <div className="journey-col arr-col">
                 <span className="journey-col-label">Arrival</span>
                 <strong className="arrival-city-bold">{toCity}</strong>
-                <span className="journey-date-text">{journeyDate} {arrivalTime}</span>
+                <span className="journey-date-text">{arrivalDate}</span>
+                <strong className="journey-time-text">{arrivalTime}</strong>
+                <span className="journey-duration-text">Duration: {duration}</span>
               </div>
 
               <div className="journey-col dropping-col">
