@@ -32,6 +32,7 @@ import authService from "../../services/authService";
 import paymentService from "../../services/paymentService";
 import { QRCodeSVG } from "../../utils/qrCode";
 import BookingStepper from "../../components/BookingStepper/BookingStepper";
+import { formatPointTime, getPointDayBadge } from "../../components/BoardingDroppingSelector/BoardingDroppingSelector";
 import "./BookingConfirmation.css";
 
 function formatTripDate(dateStr) {
@@ -634,6 +635,27 @@ function BookingConfirmation() {
 
       const bId = newBooking.bookingId || newBooking.id;
 
+      // Persist optional per-passenger boarding/dropping overrides for E-Ticket & PDF
+      try {
+        const hasOverrides = travellers.some((t) => t.customPickup || t.customDropoff);
+        if (hasOverrides) {
+          const overridePayload = JSON.stringify(
+            travellers.map((t, idx) => ({
+              seat: t.seat || t.seatNo || String(idx + 1),
+              name: t.name || `Passenger ${idx + 1}`,
+              customPickup: t.customPickup || null,
+              customDropoff: t.customDropoff || null,
+            }))
+          );
+          if (bId) localStorage.setItem(`aibus_passenger_points_${bId}`, overridePayload);
+          if (newBooking.bookingNumber) {
+            localStorage.setItem(`aibus_passenger_points_${newBooking.bookingNumber}`, overridePayload);
+          }
+        }
+      } catch {
+        // Ignore storage quota error
+      }
+
       // Initiate Razorpay Payment Intent
       const redirectUrl = `${window.location.origin}/payment-result?bookingId=${bId}`;
       const intent = await paymentService.createPaymentIntent({
@@ -890,6 +912,33 @@ function BookingConfirmation() {
                             <span className="p-meta">
                               {p.age} Yrs • {p.gender || "Male"} • Seat Berth
                             </span>
+                            {(p.customPickup || p.customDropoff) && (
+                              <span
+                                style={{
+                                  display: "block",
+                                  marginTop: "4px",
+                                  fontSize: "11.5px",
+                                  fontWeight: 600,
+                                  color: "#1d4ed8",
+                                }}
+                              >
+                                {p.customPickup
+                                  ? `Board: ${p.customPickup.name} (${formatPointTime(p.customPickup.time)}${
+                                      getPointDayBadge(p.customPickup.time, date || selectedBus.date, selectedBus.departureTime, false)
+                                        ? ` • ${getPointDayBadge(p.customPickup.time, date || selectedBus.date, selectedBus.departureTime, false)}`
+                                        : ""
+                                    })`
+                                  : `Board: ${pickupPoint.PickupName || "Default"}`}
+                                {"  •  "}
+                                {p.customDropoff
+                                  ? `Drop: ${p.customDropoff.name} (${formatPointTime(p.customDropoff.time)}${
+                                      getPointDayBadge(p.customDropoff.time, date || selectedBus.date, selectedBus.departureTime, true)
+                                        ? ` • ${getPointDayBadge(p.customDropoff.time, date || selectedBus.date, selectedBus.departureTime, true)}`
+                                        : ""
+                                    })`
+                                  : `Drop: ${dropoffPoint.DropoffName || "Default"}`}
+                              </span>
+                            )}
                           </div>
                         </div>
 

@@ -150,7 +150,7 @@ function Footer() {
               <li><Link to="/">FAQs</Link></li>
               <li><Link to="/cancellation-policy">Cancellation Policy</Link></li>
               <li><Link to="/cancellation-policy">Refund Policy</Link></li>
-              <li><Link to="/">Terms & Conditions</Link></li>
+              <li><Link to="/terms">Terms & Conditions</Link></li>
               <li><Link to="/">Privacy Policy</Link></li>
             </ul>
           </div>

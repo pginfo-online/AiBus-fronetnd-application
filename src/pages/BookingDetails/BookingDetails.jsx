@@ -3,6 +3,7 @@ import { useSearchParams, useNavigate } from "react-router-dom";
 import bookingService from "../../services/bookingService";
 import authService from "../../services/authService";
 import { getArrivalDate } from "../../utils/journeyDetails";
+import { formatPointTime } from "../../components/BoardingDroppingSelector/BoardingDroppingSelector";
 import "./BookingDetails.css";
 
 function formatTicketDate(dateStr, fallbackDate) {
@@ -363,22 +364,24 @@ function BookingDetails() {
   const busTypeName = gdsDetails?.BusTypeName || booking.busType || booking.bus?.busType || "AC Sleeper / Seater";
   const fromCity = gdsDetails?.FromCityName || booking.fromCityName || booking.bus?.from || "Bengaluru";
   const toCity = gdsDetails?.ToCityName || booking.toCityName || booking.bus?.to || "Chennai";
-  const departureTime =
+  const departureTime = formatPointTime(
     booking.bus?.departureTime ||
-    booking.departureTime ||
-    (gdsDetails?.DepartureDateTime && gdsDetails.DepartureDateTime.includes(" ")
-      ? gdsDetails.DepartureDateTime.split(" ")[1]?.slice(0, 5)
-      : null) ||
-    booking.pickupTime ||
-    "21:30";
-  const arrivalTime =
+      booking.departureTime ||
+      (gdsDetails?.DepartureDateTime && gdsDetails.DepartureDateTime.includes(" ")
+        ? gdsDetails.DepartureDateTime.split(" ")[1]?.slice(0, 5)
+        : null) ||
+      booking.pickupTime ||
+      "21:30"
+  );
+  const arrivalTime = formatPointTime(
     booking.bus?.arrivalTime ||
-    booking.arrivalTime ||
-    (gdsDetails?.ArrivalDateTime && gdsDetails.ArrivalDateTime.includes(" ")
-      ? gdsDetails.ArrivalDateTime.split(" ")[1]?.slice(0, 5)
-      : null) ||
-    booking.dropoffTime ||
-    "06:30";
+      booking.arrivalTime ||
+      (gdsDetails?.ArrivalDateTime && gdsDetails.ArrivalDateTime.includes(" ")
+        ? gdsDetails.ArrivalDateTime.split(" ")[1]?.slice(0, 5)
+        : null) ||
+      booking.dropoffTime ||
+      "06:30"
+  );
   const rawJourneyDate =
     booking.bus?.date ||
     booking.journeyDate ||
@@ -390,7 +393,11 @@ function BookingDetails() {
   const journeyDate = formatTicketDate(rawJourneyDate, booking.createdAt);
   const duration = booking.bus?.duration || booking.duration || gdsDetails?.Duration || "—";
   const arrivalDate = formatTicketDate(
-    getArrivalDate(rawJourneyDate, departureTime, arrivalTime, duration) || rawJourneyDate,
+    (gdsDetails?.ArrivalDateTime && (gdsDetails.ArrivalDateTime.includes(" ") || gdsDetails.ArrivalDateTime.includes("T"))
+      ? gdsDetails.ArrivalDateTime.split(/[T ]/)[0]
+      : null) ||
+      getArrivalDate(rawJourneyDate, departureTime, arrivalTime, duration) ||
+      rawJourneyDate,
     booking.createdAt
   );
 
@@ -479,6 +486,22 @@ function BookingDetails() {
     (Array.isArray(booking.travellers) && booking.travellers.length > 0 ? booking.travellers : null) ||
     (Array.isArray(booking.seats) && booking.seats.length > 0 ? booking.seats : []);
 
+  const savedPassengerPoints = (() => {
+    try {
+      const candidates = [booking.id, booking.bookingId, booking.bookingNumber, booking.bookingReference, bookingId].filter(Boolean);
+      for (const key of candidates) {
+        const raw = localStorage.getItem(`aibus_passenger_points_${key}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  })();
+
   const passengers = rawPassengerList.length > 0
     ? rawPassengerList.map((p, idx) => {
         const rawSeat = getSeatValue(p, idx);
@@ -495,6 +518,14 @@ function BookingDetails() {
         const gender = String(rawGender).toUpperCase().startsWith("F") ? "Female" : "Male";
         const fare = (typeof p === "object" ? Number(p.Fare || p.fare || p.fareTotal) : null) || (totalAmount / (rawPassengerList.length || 1));
 
+        const matchedOverride =
+          savedPassengerPoints.find(
+            (sp) => String(sp.seat).trim().toUpperCase() === String(seatNumber).trim().toUpperCase()
+          ) || savedPassengerPoints[idx];
+
+        const customPickup = (typeof p === "object" ? p.customPickup : null) || matchedOverride?.customPickup || null;
+        const customDropoff = (typeof p === "object" ? p.customDropoff : null) || matchedOverride?.customDropoff || null;
+
         return {
           seat: seatNumber,
           name: passengerName,
@@ -502,6 +533,8 @@ function BookingDetails() {
           gender,
           seatType: (typeof p === "object" && p.SeatType) || "Seater",
           fare,
+          customPickup,
+          customDropoff,
         };
       })
     : [
@@ -599,7 +632,11 @@ function BookingDetails() {
             {/* 1. TOP BRAND HEADER */}
             <div className="ticket-sheet-header">
               <div className="ticket-brand-logo">
-                <span className="brand-aibus-text">aibus</span>
+                <span className="brand-aibus-badge">Ai</span>
+                <span className="brand-aibus-text">AiBus</span>
+                <span className={`ticket-status-chip ${isCancelled ? "is-cancelled" : "is-confirmed"}`}>
+                  {isCancelled ? "CANCELLED" : "CONFIRMED E-TICKET"}
+                </span>
               </div>
               <div className="ticket-app-badges">
                 <a
@@ -695,7 +732,8 @@ function BookingDetails() {
             {/* 4. ROUTE JOURNEY & BOARDING DETAILS */}
             <div className="journey-grid-section">
               <div className="journey-col dep-col">
-                <span className="journey-col-label">Departure <strong>{fromCity}</strong></span>
+                <span className="journey-col-label">Departure</span>
+                <strong className="arrival-city-bold">{fromCity}</strong>
                 <span className="journey-date-text">{journeyDate}</span>
                 <strong className="journey-time-text">{departureTime}</strong>
               </div>
@@ -715,7 +753,7 @@ function BookingDetails() {
                 <strong className="arrival-city-bold">{toCity}</strong>
                 <span className="journey-date-text">{arrivalDate}</span>
                 <strong className="journey-time-text">{arrivalTime}</strong>
-                <span className="journey-duration-text">Duration: {duration}</span>
+                {duration && <span className="journey-duration-text">Duration: {duration}</span>}
               </div>
 
               <div className="journey-col dropping-col">
@@ -747,7 +785,20 @@ function BookingDetails() {
                   <tbody>
                     {passengers.map((p, idx) => (
                       <tr key={p.seat || idx}>
-                        <td className="passenger-name-cell">{p.name}</td>
+                        <td className="passenger-name-cell">
+                          <div>{p.name}</div>
+                          {(p.customPickup || p.customDropoff) && (
+                            <div style={{ fontSize: "10px", fontWeight: 600, color: "#1d4ed8", marginTop: "2px" }}>
+                              {p.customPickup
+                                ? `Board: ${p.customPickup.name} (${formatPointTime(p.customPickup.time)})`
+                                : `Board: ${pickupInfo.PickupName || "Default"}`}
+                              {" • "}
+                              {p.customDropoff
+                                ? `Drop: ${p.customDropoff.name} (${formatPointTime(p.customDropoff.time)})`
+                                : `Drop: ${dropoffInfo.DropoffName || "Default"}`}
+                            </div>
+                          )}
+                        </td>
                         <td>{p.gender}</td>
                         <td>{p.age}</td>
                         <td style={{ textAlign: "right", fontWeight: "bold" }}>{p.seat}</td>
@@ -842,7 +893,7 @@ function BookingDetails() {
                   </tbody>
                 </table>
                 <div className="cancellation-extra-note">
-                  Additional Cancellation charges wii be per seat is applicable
+                  Additional Cancellation Charge of Rs. 15 per seat is applicable
                 </div>
               </div>
             </div>
@@ -858,12 +909,12 @@ function BookingDetails() {
                 <li>• If a bus/service is canceled, for tickets booked through AiBus, the refund money is transferred back to the passenger's Credit/Debit card or Bank Account used for booking.</li>
                 <li>• Cancellation charges are applicable on Original fare but not on the Discounted Fare.</li>
                 <li>• Any complaints/grievances related to journey should be reported within a week from date of journey.</li>
-                <li>• For detailed AiBus Terms and Conditions, Please Click Here <a href="https://www.aibus.in" target="_blank" rel="noreferrer">https://www.aibus.in</a>.</li>
+                <li>• For detailed AiBus Terms and Conditions, Please Click Here <a href="https://aibus.in/terms" target="_blank" rel="noreferrer">https://aibus.in/terms</a>.</li>
               </ul>
             </div>
 
             <div className="ticket-page-2-footer">
-              Copyright © AiBus Technologies Ltd. All Rights Reserved.
+              Copyright © WorknAi Technologies Ltd. (aibus.in). All Rights Reserved.
             </div>
           </div>
         </div>

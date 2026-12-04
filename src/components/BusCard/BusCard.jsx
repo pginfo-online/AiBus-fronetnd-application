@@ -16,6 +16,7 @@ import {
   Eye,
 } from "lucide-react";
 import BusDetailsModal from "../BusDetailsModal/BusDetailsModal";
+import { formatPointTime, getPointDayBadge } from "../BoardingDroppingSelector/BoardingDroppingSelector";
 import { resolveCityDisplayName } from "../../utils/cities";
 import "./BusCard.css";
 
@@ -172,11 +173,16 @@ function BusCard({ bus, searchFrom, searchTo, searchFromId, searchToId, searchDa
             <div className="timeline-grid">
               {/* Departure */}
               <div className="time-node departure-node">
-                <div className="time-digit">{bus.departureTime || "08:30"}</div>
+                <div className="time-digit">{formatPointTime(bus.departureTime || "08:30")}</div>
                 <div className="city-pill">
                   <MapPin size={11} className="pin-icon" />
                   <span>{departureCityName}</span>
                 </div>
+                {getPointDayBadge(bus.departureTime, bus.date || searchDate, bus.departureTime, false) && (
+                  <span style={{ fontSize: "11px", fontWeight: 600, color: "#64748b", marginTop: "2px" }}>
+                    {getPointDayBadge(bus.departureTime, bus.date || searchDate, bus.departureTime, false)}
+                  </span>
+                )}
               </div>
 
               {/* Duration Track */}
@@ -195,11 +201,16 @@ function BusCard({ bus, searchFrom, searchTo, searchFromId, searchToId, searchDa
 
               {/* Arrival */}
               <div className="time-node arrival-node">
-                <div className="time-digit">{bus.arrivalTime || "14:30"}</div>
+                <div className="time-digit">{formatPointTime(bus.arrivalTime || "14:30")}</div>
                 <div className="city-pill">
                   <MapPin size={11} className="pin-icon" />
                   <span>{arrivalCityName}</span>
                 </div>
+                {getPointDayBadge(bus.arrivalTime, bus.date || searchDate, bus.departureTime, true) && (
+                  <span style={{ fontSize: "11px", fontWeight: 600, color: "#64748b", marginTop: "2px" }}>
+                    {getPointDayBadge(bus.arrivalTime, bus.date || searchDate, bus.departureTime, true)}
+                  </span>
+                )}
               </div>
             </div>
 

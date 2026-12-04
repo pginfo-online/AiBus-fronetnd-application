@@ -28,7 +28,7 @@ export const formatDateTime = (dateString) => {
       day: "numeric",
       hour: "2-digit",
       minute: "2-digit",
-      hour12: true,
+      hour12: false,
     });
   } catch {
     return dateString;
@@ -45,7 +45,7 @@ export const formatTime = (timeString) => {
     return date.toLocaleTimeString("en-IN", {
       hour: "2-digit",
       minute: "2-digit",
-      hour12: true,
+      hour12: false,
     });
   } catch {
     return timeString;

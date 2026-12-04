@@ -23,7 +23,7 @@ import SeatLayout from "../../components/SeatLayout/SeatLayout";
 import BookingStepper from "../../components/BookingStepper/BookingStepper";
 import AiBusChatAssistant from "../../components/AiBusChatAssistant/AiBusChatAssistant";
 import CancellationPolicyModal from "../../components/CancellationPolicyModal/CancellationPolicyModal";
-import { formatPointTime } from "../../components/BoardingDroppingSelector/BoardingDroppingSelector";
+import { formatPointTime, getPointDayBadge } from "../../components/BoardingDroppingSelector/BoardingDroppingSelector";
 import authService from "../../services/authService";
 import "./SeatSelection.css";
 
@@ -545,9 +545,14 @@ function SeatSelection() {
               {/* Journey Route & Timing Section */}
               <div className="summary-route-timeline">
                 <div className="route-node dep">
-                  <span className="route-time">{selectedBus?.departureTime || "12:16"}</span>
+                  <span className="route-time">{formatPointTime(selectedBus?.departureTime || "12:16")}</span>
                   <strong className="route-city">{resolvedFromCity}</strong>
                   <span className="route-sub-loc">Boarding Point</span>
+                  {getPointDayBadge(selectedBus?.departureTime, selectedBus?.date || date, selectedBus?.departureTime, false) && (
+                    <span className="route-sub-loc" style={{ color: "#2563eb", fontWeight: 600 }}>
+                      {getPointDayBadge(selectedBus?.departureTime, selectedBus?.date || date, selectedBus?.departureTime, false)}
+                    </span>
+                  )}
                 </div>
 
                 <div className="route-connector-block">
@@ -562,9 +567,14 @@ function SeatSelection() {
                 </div>
 
                 <div className="route-node arr">
-                  <span className="route-time">{selectedBus?.arrivalTime || "00:21"}</span>
+                  <span className="route-time">{formatPointTime(selectedBus?.arrivalTime || "00:21")}</span>
                   <strong className="route-city">{resolvedToCity}</strong>
                   <span className="route-sub-loc">Dropping Point</span>
+                  {getPointDayBadge(selectedBus?.arrivalTime, selectedBus?.date || date, selectedBus?.departureTime, true) && (
+                    <span className="route-sub-loc" style={{ color: "#7c3aed", fontWeight: 600 }}>
+                      {getPointDayBadge(selectedBus?.arrivalTime, selectedBus?.date || date, selectedBus?.departureTime, true)}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -649,10 +659,11 @@ function SeatSelection() {
                         const id = p.PickupCode || p.pickupCode || p.PickupId || p.pickupId || p.code || p.id || `pickup-${idx}`;
                         const name = p.PickupName || p.pickupName || p.name || `Boarding Point ${idx + 1}`;
                         const time = p.PickupTime || p.pickupTime || p.time;
+                        const pointDate = getPointDayBadge(time, selectedBus?.date || date, selectedBus?.departureTime, false);
                         const uniqueKey = `pickup-opt-${id}-${idx}`;
                         return (
                           <option key={uniqueKey} value={id}>
-                            {time ? `${formatPointTime(time)} - ` : ""}{name}
+                            {time ? `${formatPointTime(time)}${pointDate ? ` (${pointDate})` : ""} - ` : ""}{name}
                           </option>
                         );
                       })}
@@ -677,10 +688,11 @@ function SeatSelection() {
                         const id = d.DropoffCode || d.dropoffCode || d.DropoffId || d.dropoffId || d.code || d.id || `dropoff-${idx}`;
                         const name = d.DropoffName || d.dropoffName || d.name || `Dropping Point ${idx + 1}`;
                         const time = d.DropoffTime || d.dropoffTime || d.time;
+                        const pointDate = getPointDayBadge(time, selectedBus?.date || date, selectedBus?.departureTime, true);
                         const uniqueKey = `dropoff-opt-${id}-${idx}`;
                         return (
                           <option key={uniqueKey} value={id}>
-                            {time ? `${formatPointTime(time)} - ` : ""}{name}
+                            {time ? `${formatPointTime(time)}${pointDate ? ` (${pointDate})` : ""} - ` : ""}{name}
                           </option>
                         );
                       })}

@@ -262,7 +262,7 @@ function SingleDeckCard({ deckTitle, gridData, selectedSeats, onSeatClick, seats
 
 // Live GDS / Mantis API Layout
 // Live GDS / Mantis API Layout
-function ApiChartDeckLayout({ chartData, selectedSeats, onSeatClick, isSingleDeck, activeFilter = "all" }) {
+function ApiChartDeckLayout({ chartData, selectedSeats, onSeatClick, isSingleDeck, activeFilter = "all", busType = "" }) {
   const decks = chartData.ChartLayout?.Info?.Decks || 1;
   const singleDeckMode = isSingleDeck !== undefined ? isSingleDeck : decks <= 1;
 
@@ -275,13 +275,73 @@ function ApiChartDeckLayout({ chartData, selectedSeats, onSeatClick, isSingleDec
     const maxCols = layoutInfo.MaxCols;
     const isLower = deckName.toLowerCase().includes("lower") || deckName === "1";
 
+    // Detect occupied columns so empty gangway columns don't collapse to 0px in CSS Grid
+    const occupiedCols = new Set();
+    layoutArray.forEach((seatData) => {
+      const col = Number(seatData[2] ?? 0);
+      const width = Math.max(1, Number(seatData[3] ?? 1));
+      for (let c = col; c < col + width; c++) {
+        occupiedCols.add(c);
+      }
+    });
+
+    const minOccupiedCol = occupiedCols.size > 0 ? Math.min(...occupiedCols) : 0;
+    const maxOccupiedCol = occupiedCols.size > 0 ? Math.max(...occupiedCols) : maxCols;
+    const emptyCols = [];
+    for (let c = 0; c <= maxCols; c++) {
+      // Only treat empty columns BETWEEN occupied seat columns as gangways
+      if (!occupiedCols.has(c) && c > minOccupiedCol && c < maxOccupiedCol) {
+        emptyCols.push(c);
+      }
+    }
+
+    // If the API omitted an empty gangway column (all interior cols occupied), insert a virtual gangway
+    let virtualGapAfterCol = null;
+    if (emptyCols.length === 0) {
+      const normalizedType = String(busType || "").toLowerCase();
+      if (maxOccupiedCol - minOccupiedCol === 2) {
+        virtualGapAfterCol =
+          normalizedType.includes("1x2") || normalizedType.includes("1+2")
+            ? minOccupiedCol
+            : minOccupiedCol + 1;
+      } else if (maxOccupiedCol - minOccupiedCol === 3) {
+        virtualGapAfterCol = minOccupiedCol + 1;
+      }
+    }
+
+    const colTracks = [];
+    const aisleGridColumns = [];
+    for (let c = 0; c <= maxCols; c++) {
+      if (emptyCols.includes(c)) {
+        colTracks.push("26px");
+        aisleGridColumns.push(c + 1);
+      } else if (occupiedCols.has(c)) {
+        colTracks.push("auto");
+        if (virtualGapAfterCol === c) {
+          colTracks.push("26px");
+          aisleGridColumns.push(colTracks.length);
+        }
+      } else {
+        colTracks.push("0px");
+      }
+    }
+
     return (
-      <div className={`bus-deck-card-container ${singleDeckMode ? "is-single-deck" : ""}`} key={deckName}>
-        {/* redBus Windshield & Front Cabin Header */}
+      <div className={`bus-deck-card-container realistic-bus-chassis ${singleDeckMode ? "is-single-deck" : ""}`} key={deckName}>
+        {/* Bus Side Mirrors & Wheels */}
+        <span className="bus-mirror mirror-left" aria-hidden="true" />
+        <span className="bus-mirror mirror-right" aria-hidden="true" />
+        <span className="bus-wheel wheel-fl" aria-hidden="true" />
+        <span className="bus-wheel wheel-fr" aria-hidden="true" />
+        <span className="bus-wheel wheel-rl" aria-hidden="true" />
+        <span className="bus-wheel wheel-rr" aria-hidden="true" />
+
+        {/* Realistic Front Windshield & Cabin Header */}
         <div className="coach-front-windshield">
+          <div className="windshield-glass-arc" aria-hidden="true" />
           <div className="coach-cabin-left">
             <div className="coach-door-indicator">
-              <span className="door-step-icon">🚪</span>
+              <span className="door-swing-arc" aria-hidden="true" />
               <span className="door-step-text">ENTRY</span>
             </div>
           </div>
@@ -296,7 +356,7 @@ function ApiChartDeckLayout({ chartData, selectedSeats, onSeatClick, isSingleDec
           <div className="coach-cabin-right">
             {isLower && (
               <div className="coach-driver-badge" title="Driver Cabin (Front)">
-                <span className="deck-front-label">Driver</span>
+                <span className="driver-seat-icon" aria-hidden="true" />
                 <SteeringWheelIcon />
               </div>
             )}
@@ -309,12 +369,23 @@ function ApiChartDeckLayout({ chartData, selectedSeats, onSeatClick, isSingleDec
           style={{
             display: "grid",
             gridTemplateRows: `repeat(${maxRows + 1}, auto)`,
-            gridTemplateColumns: `repeat(${maxCols + 1}, auto)`,
+            gridTemplateColumns: colTracks.join(" "),
             gap: "10px 10px",
             justifyContent: "center",
             padding: "20px 16px",
           }}
         >
+          {aisleGridColumns.map((aisleCol) => (
+            <div
+              key={`aisle-${aisleCol}`}
+              className="deck-aisle-channel api-aisle-lane"
+              style={{
+                gridRow: `1 / span ${maxRows + 1}`,
+                gridColumn: aisleCol,
+              }}
+              aria-hidden="true"
+            />
+          ))}
           {layoutArray.map((seatData) => {
             const [seq_no, row, col, width, height, seat_type] = seatData;
             const display = chartData.ChartSeats?.Seats?.[seq_no] || `${seq_no}`;
@@ -389,7 +460,7 @@ function ApiChartDeckLayout({ chartData, selectedSeats, onSeatClick, isSingleDec
                 className={`redbus-seat-wrapper ${isSleeper ? "sleeper-wrapper" : "seater-wrapper"} ${isDimmed ? "filter-dimmed" : ""}`}
                 style={{
                   gridRow: `${row + 1} / span ${height}`,
-                  gridColumn: `${col + 1} / span ${width}`,
+                  gridColumn: `${virtualGapAfterCol !== null && col > virtualGapAfterCol ? col + 2 : col + 1} / span ${width}`,
                 }}
               >
                 {isSleeper ? (
@@ -456,10 +527,14 @@ function ApiChartDeckLayout({ chartData, selectedSeats, onSeatClick, isSingleDec
           })}
         </div>
 
-        {/* Rear Exit */}
+        {/* Rear Exit & Tail-lights */}
         <div className="deck-rear-exit-area">
           <div className="rear-dashed-divider" />
-          <span className="rear-exit-label">REAR / EMERGENCY EXIT</span>
+          <div className="rear-bumper-row">
+            <span className="rear-tail-light" aria-hidden="true" />
+            <span className="rear-exit-label">REAR / EMERGENCY EXIT</span>
+            <span className="rear-tail-light" aria-hidden="true" />
+          </div>
         </div>
       </div>
     );
@@ -572,6 +647,7 @@ function SeatLayout({ bus, selectedSeats = [], onSeatClick, isSingleDeck }) {
             onSeatClick={onSeatClick}
             isSingleDeck={resolvedSingleDeck}
             activeFilter={seatFilter}
+            busType={bus?.busType}
           />
         ) : (
           <div className={`decks-side-by-side-row ${resolvedSingleDeck ? "is-single-deck" : ""}`}>

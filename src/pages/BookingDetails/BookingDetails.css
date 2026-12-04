@@ -4,10 +4,10 @@
 
 .booking-details-page {
   min-height: calc(100vh - 72px);
-  background: #f4f6f8;
-  padding: 30px 20px 60px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  color: #222222;
+  background: radial-gradient(circle at top center, #f1f5f9 0%, #e2e8f0 100%);
+  padding: 96px 20px 64px;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: #0f172a;
 }
 
 .booking-details-container {
@@ -881,6 +881,336 @@
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* ========================================================
+   MODERN STYLISH E-TICKET & PDF OVERRIDES
+   ======================================================== */
+.ticket-page {
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  padding: 28px 32px;
+  box-shadow: 0 14px 36px -10px rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.ticket-sheet-header {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  margin: -28px -32px 20px;
+  padding: 18px 32px;
+  color: #ffffff;
+  border-bottom: 3px solid #e11d48;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ticket-brand-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-aibus-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #e11d48, #be123c);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(225, 29, 72, 0.35);
+}
+
+.brand-aibus-text {
+  font-size: 24px;
+  color: #ffffff;
+  letter-spacing: -0.5px;
+}
+
+.ticket-status-chip {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.ticket-status-chip.is-confirmed {
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+  border: 1px solid rgba(74, 222, 128, 0.4);
+}
+
+.ticket-status-chip.is-cancelled {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  border: 1px solid rgba(252, 165, 165, 0.4);
+}
+
+.store-badge-pill {
+  border-color: rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 11px;
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.store-badge-pill:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.4);
+  color: #ffffff;
+}
+
+.ticket-meta-section {
+  border-top: none;
+  border-bottom: 1px dashed #cbd5e1;
+  padding-top: 0;
+  padding-bottom: 16px;
+  margin-top: 0;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.ticket-title-bold {
+  font-size: 20px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.booked-on-text {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.meta-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.meta-kv-row {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.operator-service-section {
+  border-top: none;
+  margin-top: 16px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.operator-name-bold {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.bus-type-text {
+  font-size: 12px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.journey-grid-section {
+  border-top: none;
+  margin-top: 16px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+  border: 1px solid #cbd5e1;
+}
+
+.journey-col-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.journey-col-label strong,
+.arrival-city-bold {
+  color: #0f172a;
+  font-size: 14.5px;
+  font-weight: 800;
+}
+
+.journey-date-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.journey-time-text {
+  font-size: 20px;
+  font-weight: 800;
+  color: #2563eb;
+}
+
+.journey-point-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.journey-point-desc {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.journey-point-phone {
+  color: #059669;
+  font-weight: 600;
+}
+
+.journey-maroon-arrow {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #fff1f2;
+  color: #e11d48;
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #fecdd3;
+}
+
+.reporting-time-footer-note {
+  font-size: 12px;
+  color: #92400e;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 10px;
+  padding: 8px 14px;
+  margin-top: 12px;
+}
+
+.manifest-payment-split {
+  border-top: none;
+  padding-top: 0;
+  margin-top: 16px;
+}
+
+.split-column {
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.split-col-header-bar {
+  background: #f1f5f9;
+  padding: 9px 14px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #0f172a;
+  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: 0;
+  border-radius: 0;
+}
+
+.abhibus-table th {
+  padding: 8px 12px;
+  color: #64748b;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.abhibus-table td {
+  padding: 9px 12px;
+}
+
+.payment-line-rows {
+  padding: 10px 14px 12px;
+}
+
+.pay-val-red {
+  color: #e11d48;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.important-info-box {
+  border-top: none;
+  padding-top: 0;
+  margin-top: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #f8fafc;
+}
+
+.important-info-header {
+  background: #eff6ff;
+  border-bottom: 1px solid #dbeafe;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #1e40af;
+  margin-bottom: 0;
+  border-radius: 0;
+}
+
+.important-info-list {
+  padding: 10px 14px;
+  font-size: 11.5px;
+}
+
+.terms-cancellation-split {
+  border-top: 1px dashed #cbd5e1;
+  padding-top: 16px;
+  margin-top: 16px;
+}
+
+.ticket-page-2 {
+  min-height: 280px;
+}
+
+.ticket-page-2-footer {
+  font-weight: 600;
+  color: #64748b;
+}
+
+@media (max-width: 720px) {
+  .booking-details-page {
+    padding: 84px 12px 48px;
+  }
+
+  .ticket-page {
+    padding: 20px 16px;
+  }
+
+  .ticket-sheet-header {
+    margin: -20px -16px 16px;
+    padding: 14px 16px;
+  }
+
+  .journey-grid-section {
+    flex-direction: column;
+  }
+
+  .manifest-payment-split,
+  .terms-cancellation-split {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ========================================================

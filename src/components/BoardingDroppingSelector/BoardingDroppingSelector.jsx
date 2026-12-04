@@ -14,47 +14,85 @@ import {
 import "./BoardingDroppingSelector.css";
 
 /**
- * Format time string into 12-hour AM/PM readable format
+ * Format time string into 24-hour HH:mm readable format
  */
 export function formatPointTime(timeStr) {
   if (!timeStr) return "--:--";
   try {
-    if (timeStr.includes("T") || (timeStr.includes(" ") && timeStr.includes("-"))) {
-      const d = new Date(timeStr.replace(" ", "T"));
+    const raw = String(timeStr).trim();
+    if (raw.includes("T") || (raw.includes(" ") && raw.includes("-"))) {
+      const d = new Date(raw.replace(" ", "T"));
       if (!isNaN(d.getTime())) {
         return d.toLocaleTimeString("en-IN", {
           hour: "2-digit",
           minute: "2-digit",
-          hour12: true,
+          hour12: false,
         });
       }
     }
-    const cleanTime = timeStr.includes(" ") ? timeStr.split(" ")[1] : timeStr;
+    const cleanTime = raw.includes(" ") && !/\b(am|pm)\b/i.test(raw) ? raw.split(" ")[1] : raw;
+    const ampmMatch = cleanTime.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)$/i);
+    if (ampmMatch) {
+      let hours = parseInt(ampmMatch[1], 10);
+      const minutes = ampmMatch[2];
+      const meridiem = ampmMatch[3].toLowerCase();
+      if (meridiem === "pm" && hours < 12) hours += 12;
+      if (meridiem === "am" && hours === 12) hours = 0;
+      return `${String(hours).padStart(2, "0")}:${minutes}`;
+    }
     const parts = cleanTime.split(":");
     if (parts.length >= 2) {
-      let hours = parseInt(parts[0], 10);
-      const minutes = parts[1].slice(0, 2);
-      const ampm = hours >= 12 ? "PM" : "AM";
-      hours = hours % 12 || 12;
-      return `${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
+      const hours = parseInt(parts[0], 10);
+      const minutes = parts[1].slice(0, 2).padStart(2, "0");
+      if (!isNaN(hours)) {
+        return `${String(hours).padStart(2, "0")}:${minutes}`;
+      }
     }
-    return timeStr;
+    return raw;
   } catch {
-    return timeStr;
+    return String(timeStr);
   }
 }
 
+function parseMinutes24(timeStr) {
+  const formatted = formatPointTime(timeStr);
+  const match = formatted.match(/^(\d{2}):(\d{2})$/);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
 /**
- * Extract date badge if dropping/pickup happens on a different day
+ * Resolve date badge (e.g. "5 Dec") from point time string or journeyDate (+1 day if crossing midnight)
  */
-export function getPointDayBadge(timeStr) {
-  if (!timeStr) return null;
+export function getPointDayBadge(timeStr, journeyDate, referenceDepTime, isDropoff = false) {
   try {
-    if (timeStr.includes("T") || timeStr.includes("-")) {
-      const parts = timeStr.split("T")[0].split(" ")[0].split("-");
-      if (parts.length === 3) {
+    const raw = String(timeStr || "").trim();
+    if (raw && (raw.includes("T") || raw.includes("-"))) {
+      const datePart = raw.split("T")[0].split(" ")[0];
+      const parts = datePart.split("-");
+      if (parts.length === 3 && parts[0].length === 4) {
         const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-        return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+        if (!isNaN(d.getTime())) {
+          return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+        }
+      }
+    }
+
+    if (journeyDate) {
+      const cleanDate = String(journeyDate).split("T")[0].split(" ")[0];
+      const parts = cleanDate.split("-");
+      if (parts.length === 3 && parts[0].length === 4) {
+        const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+        if (!isNaN(d.getTime())) {
+          if (isDropoff && referenceDepTime) {
+            const depMins = parseMinutes24(referenceDepTime);
+            const ptMins = parseMinutes24(timeStr);
+            if (depMins !== null && ptMins !== null && ptMins < depMins) {
+              d.setDate(d.getDate() + 1);
+            }
+          }
+          return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+        }
       }
     }
   } catch {
@@ -72,6 +110,8 @@ export default function BoardingDroppingSelector({
   onSelectDropoff,
   fromCity = "Origin",
   toCity = "Destination",
+  journeyDate = "",
+  departureTime = "",
   title = "Boarding & Dropping Points",
   subtitle = "Select your preferred boarding location and dropping destination",
 }) {
@@ -180,6 +220,11 @@ export default function BoardingDroppingSelector({
             <span className="strip-time-text">
               <Clock size={12} />
               {activePickupObj ? formatPointTime(activePickupObj.time) : "Select"}
+              {activePickupObj && getPointDayBadge(activePickupObj.time, journeyDate, departureTime, false) && (
+                <span className="point-day-pill" style={{ marginLeft: 4 }}>
+                  {getPointDayBadge(activePickupObj.time, journeyDate, departureTime, false)}
+                </span>
+              )}
             </span>
           </div>
           <div className="strip-point-name" title={activePickupObj?.name || "Select Boarding Point"}>
@@ -208,6 +253,11 @@ export default function BoardingDroppingSelector({
             <span className="strip-time-text">
               <Clock size={12} />
               {activeDropoffObj ? formatPointTime(activeDropoffObj.time) : "Select"}
+              {activeDropoffObj && getPointDayBadge(activeDropoffObj.time, journeyDate, departureTime || activePickupObj?.time, true) && (
+                <span className="point-day-pill" style={{ marginLeft: 4 }}>
+                  {getPointDayBadge(activeDropoffObj.time, journeyDate, departureTime || activePickupObj?.time, true)}
+                </span>
+              )}
             </span>
           </div>
           <div className="strip-point-name" title={activeDropoffObj?.name || "Select Dropping Point"}>
@@ -303,7 +353,12 @@ export default function BoardingDroppingSelector({
                   : point.code === selectedDropoffCode;
 
               const formattedTime = formatPointTime(point.time);
-              const dayBadge = getPointDayBadge(point.time);
+              const dayBadge = getPointDayBadge(
+                point.time,
+                journeyDate,
+                departureTime || normalizedPickups[0]?.time,
+                activeTab === "dropping"
+              );
 
               return (
                 <div

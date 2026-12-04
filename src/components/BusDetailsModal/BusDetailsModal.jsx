@@ -22,19 +22,11 @@ import {
   RefreshCw,
 } from "lucide-react";
 import busService from "../../services/busService";
+import { formatPointTime, getPointDayBadge } from "../BoardingDroppingSelector/BoardingDroppingSelector";
 import "./BusDetailsModal.css";
 
 function formatTimeOnly(timeStr) {
-  if (!timeStr) return "08:30 PM";
-  if (timeStr.includes(" ")) {
-    const timePart = timeStr.split(" ")[1];
-    return timePart ? timePart.slice(0, 5) : timeStr;
-  }
-  if (timeStr.includes("T")) {
-    const timePart = timeStr.split("T")[1];
-    return timePart ? timePart.slice(0, 5) : timeStr;
-  }
-  return timeStr.slice(0, 5);
+  return formatPointTime(timeStr);
 }
 
 export default function BusDetailsModal({
@@ -260,23 +252,29 @@ export default function BusDetailsModal({
 
                   <div className="timeline-list">
                     {pickups.length > 0 ? (
-                      pickups.map((p, idx) => (
-                        <div className="timeline-item" key={p.PickupCode || idx}>
-                          <div className="timeline-bullet boarding-bullet" />
-                          <div className="timeline-content-card">
-                            <div className="time-badge">{formatTimeOnly(p.PickupTime || p.time)}</div>
-                            <h5 className="point-name">{p.PickupName || p.name || "Main Boarding Station"}</h5>
-                            {p.Address && <p className="point-address">{p.Address}</p>}
-                            {p.Landmark && <p className="point-landmark">📍 Landmark: {p.Landmark}</p>}
-                            {p.Contact && (
-                              <div className="point-contact">
-                                <PhoneCall size={12} />
-                                <span>{p.Contact}</span>
+                      pickups.map((p, idx) => {
+                        const rawTime = p.PickupTime || p.time;
+                        const pointDate = getPointDayBadge(rawTime, journeyDate, busData?.departureTime, false);
+                        return (
+                          <div className="timeline-item" key={p.PickupCode || idx}>
+                            <div className="timeline-bullet boarding-bullet" />
+                            <div className="timeline-content-card">
+                              <div className="time-badge">
+                                {formatTimeOnly(rawTime)}{pointDate ? ` • ${pointDate}` : ""}
                               </div>
-                            )}
+                              <h5 className="point-name">{p.PickupName || p.name || "Main Boarding Station"}</h5>
+                              {p.Address && <p className="point-address">{p.Address}</p>}
+                              {p.Landmark && <p className="point-landmark">📍 Landmark: {p.Landmark}</p>}
+                              {p.Contact && (
+                                <div className="point-contact">
+                                  <PhoneCall size={12} />
+                                  <span>{p.Contact}</span>
+                                </div>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))
+                        );
+                      })
                     ) : (
                       <>
                         <div className="timeline-item">
@@ -316,23 +314,29 @@ export default function BusDetailsModal({
 
                   <div className="timeline-list">
                     {dropoffs.length > 0 ? (
-                      dropoffs.map((d, idx) => (
-                        <div className="timeline-item" key={d.DropoffCode || idx}>
-                          <div className="timeline-bullet dropping-bullet" />
-                          <div className="timeline-content-card">
-                            <div className="time-badge drop-badge">{formatTimeOnly(d.DropoffTime || d.time)}</div>
-                            <h5 className="point-name">{d.DropoffName || d.name || "Main Terminal"}</h5>
-                            {d.Address && <p className="point-address">{d.Address}</p>}
-                            {d.Landmark && <p className="point-landmark">📍 Landmark: {d.Landmark}</p>}
-                            {d.Contact && (
-                              <div className="point-contact">
-                                <PhoneCall size={12} />
-                                <span>{d.Contact}</span>
+                      dropoffs.map((d, idx) => {
+                        const rawTime = d.DropoffTime || d.time;
+                        const pointDate = getPointDayBadge(rawTime, journeyDate, busData?.departureTime, true);
+                        return (
+                          <div className="timeline-item" key={d.DropoffCode || idx}>
+                            <div className="timeline-bullet dropping-bullet" />
+                            <div className="timeline-content-card">
+                              <div className="time-badge drop-badge">
+                                {formatTimeOnly(rawTime)}{pointDate ? ` • ${pointDate}` : ""}
                               </div>
-                            )}
+                              <h5 className="point-name">{d.DropoffName || d.name || "Main Terminal"}</h5>
+                              {d.Address && <p className="point-address">{d.Address}</p>}
+                              {d.Landmark && <p className="point-landmark">📍 Landmark: {d.Landmark}</p>}
+                              {d.Contact && (
+                                <div className="point-contact">
+                                  <PhoneCall size={12} />
+                                  <span>{d.Contact}</span>
+                                </div>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))
+                        );
+                      })
                     ) : (
                       <>
                         <div className="timeline-item">

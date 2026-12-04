@@ -1143,3 +1143,107 @@
     width: 100%;
   }
 }
+
+/* Optional Per-Passenger Boarding & Dropping Override */
+.passenger-points-override {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+}
+
+.passenger-points-override.has-custom {
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+}
+
+.override-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.override-summary-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.override-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.passenger-points-override.has-custom .override-tag {
+  color: #1d4ed8;
+}
+
+.override-route-preview {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.override-btn-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.override-edit-btn,
+.override-reset-btn {
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.override-edit-btn {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #2563eb;
+}
+
+.override-edit-btn:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.override-reset-btn {
+  background: transparent;
+  border: 1px solid #fca5a5;
+  color: #dc2626;
+}
+
+.override-select-grid {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.override-point-select {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+@media (max-width: 640px) {
+  .override-select-grid {
+    grid-template-columns: 1fr;
+  }
+}

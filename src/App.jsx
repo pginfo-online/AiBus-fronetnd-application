@@ -14,6 +14,7 @@ import Login from "./pages/Login/Login";
 import BookingDetails from "./pages/BookingDetails/BookingDetails";
 import PaymentResult from "./pages/PaymentResult/PaymentResult";
 import CancellationPolicy from "./pages/CancellationPolicy/CancellationPolicy";
+import Terms from "./pages/Terms/Terms";
 import Offers from "./pages/Offers/Offers";
 import authService from "./services/authService";
 
@@ -62,6 +63,7 @@ function App() {
           <Route path="/seat-selection" element={<SeatSelection />} />
           <Route path="/login" element={<Login />} />
           <Route path="/cancellation-policy" element={<CancellationPolicy />} />
+          <Route path="/terms" element={<Terms />} />
           <Route path="/offers" element={<Offers />} />
 
           {/* ── Protected routes (login required) ── */}

@@ -29,7 +29,7 @@ import bookingService from "../../services/bookingService";
 import authService from "../../services/authService";
 import offersService from "../../services/offersService";
 import BookingStepper from "../../components/BookingStepper/BookingStepper";
-import BoardingDroppingSelector, { formatPointTime } from "../../components/BoardingDroppingSelector/BoardingDroppingSelector";
+import BoardingDroppingSelector, { formatPointTime, getPointDayBadge } from "../../components/BoardingDroppingSelector/BoardingDroppingSelector";
 import AiBusChatAssistant from "../../components/AiBusChatAssistant/AiBusChatAssistant";
 import CancellationPolicyModal from "../../components/CancellationPolicyModal/CancellationPolicyModal";
 import "./TravellerDetails.css";
@@ -348,6 +348,7 @@ function TravellerDetails() {
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+  const [editingPointsMap, setEditingPointsMap] = useState({});
 
   // ⏱️ 5-Minute Seat Lock Timer
   const [timeLeft, setTimeLeft] = useState(282); // ~04:42
@@ -894,6 +895,8 @@ function TravellerDetails() {
                 onSelectDropoff={setSelectedDropoff}
                 fromCity={resolvedFromCity}
                 toCity={resolvedToCity}
+                journeyDate={selectedBus?.date || dateParam}
+                departureTime={selectedBus?.departureTime}
                 title="Select Boarding & Dropping Points"
                 subtitle="Choose your preferred pickup station and destination dropping point"
               />
@@ -1034,6 +1037,141 @@ function TravellerDetails() {
                           </div>
                         </div>
                       </div>
+
+                      {/* Optional Per-Passenger Boarding & Dropping Point Override */}
+                      {(pickupsList.length > 0 || dropoffsList.length > 0) && (() => {
+                        const isEditingPts = Boolean(editingPointsMap[idx]);
+                        const defPickupName = selectedPickup?.PickupName || selectedPickup?.pickupName || selectedPickup?.name || "Default Boarding";
+                        const defPickupTime = selectedPickup?.PickupTime || selectedPickup?.pickupTime || selectedPickup?.time || selectedBus?.departureTime;
+                        const defDropoffName = selectedDropoff?.DropoffName || selectedDropoff?.dropoffName || selectedDropoff?.name || "Default Dropping";
+                        const defDropoffTime = selectedDropoff?.DropoffTime || selectedDropoff?.dropoffTime || selectedDropoff?.time || selectedBus?.arrivalTime;
+
+                        const activeP = passenger.customPickup || { name: defPickupName, time: defPickupTime, code: "" };
+                        const activeD = passenger.customDropoff || { name: defDropoffName, time: defDropoffTime, code: "" };
+                        const hasCustom = Boolean(passenger.customPickup || passenger.customDropoff);
+
+                        return (
+                          <div className={`passenger-points-override ${hasCustom ? "has-custom" : ""}`}>
+                            <div className="override-summary-bar">
+                              <div className="override-summary-text">
+                                <span className="override-tag">
+                                  {hasCustom ? "Custom Points" : "Boarding & Dropping (Optional)"}
+                                </span>
+                                <span className="override-route-preview">
+                                  {activeP.name} ({formatPointTime(activeP.time)}) → {activeD.name} ({formatPointTime(activeD.time)})
+                                </span>
+                              </div>
+                              <div className="override-btn-group">
+                                {hasCustom && (
+                                  <button
+                                    type="button"
+                                    className="override-reset-btn"
+                                    onClick={() => {
+                                      handleTravellerChange(idx, "customPickup", null);
+                                      handleTravellerChange(idx, "customDropoff", null);
+                                    }}
+                                  >
+                                    Reset
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="override-edit-btn"
+                                  onClick={() =>
+                                    setEditingPointsMap((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                                  }
+                                >
+                                  {isEditingPts ? "Done" : "Edit"}
+                                </button>
+                              </div>
+                            </div>
+
+                            {isEditingPts && (
+                              <div className="override-select-grid">
+                                <div className="modern-input-group">
+                                  <label className="input-label">Passenger {idx + 1} Boarding Point</label>
+                                  <select
+                                    className="override-point-select"
+                                    value={passenger.customPickup?.code || ""}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      if (!val) {
+                                        handleTravellerChange(idx, "customPickup", null);
+                                        return;
+                                      }
+                                      const found = pickupsList.find(
+                                        (p, pIdx) => String(p.PickupCode || p.pickupCode || p.id || pIdx) === val
+                                      );
+                                      if (found) {
+                                        handleTravellerChange(idx, "customPickup", {
+                                          code: val,
+                                          name: found.PickupName || found.pickupName || found.name || "Boarding Point",
+                                          time: found.PickupTime || found.pickupTime || found.time || "",
+                                        });
+                                      }
+                                    }}
+                                  >
+                                    <option value="">
+                                      Use Default ({formatPointTime(defPickupTime)} - {defPickupName})
+                                    </option>
+                                    {pickupsList.map((p, pIdx) => {
+                                      const pCode = String(p.PickupCode || p.pickupCode || p.id || pIdx);
+                                      const pName = p.PickupName || p.pickupName || p.name || `Boarding ${pIdx + 1}`;
+                                      const pTime = p.PickupTime || p.pickupTime || p.time;
+                                      const pDate = getPointDayBadge(pTime, selectedBus?.date || dateParam, selectedBus?.departureTime, false);
+                                      return (
+                                        <option key={pCode} value={pCode}>
+                                          {pTime ? `${formatPointTime(pTime)}${pDate ? ` (${pDate})` : ""} - ` : ""}{pName}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+                                </div>
+
+                                <div className="modern-input-group">
+                                  <label className="input-label">Passenger {idx + 1} Dropping Point</label>
+                                  <select
+                                    className="override-point-select"
+                                    value={passenger.customDropoff?.code || ""}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      if (!val) {
+                                        handleTravellerChange(idx, "customDropoff", null);
+                                        return;
+                                      }
+                                      const found = dropoffsList.find(
+                                        (d, dIdx) => String(d.DropoffCode || d.dropoffCode || d.id || dIdx) === val
+                                      );
+                                      if (found) {
+                                        handleTravellerChange(idx, "customDropoff", {
+                                          code: val,
+                                          name: found.DropoffName || found.dropoffName || found.name || "Dropping Point",
+                                          time: found.DropoffTime || found.dropoffTime || found.time || "",
+                                        });
+                                      }
+                                    }}
+                                  >
+                                    <option value="">
+                                      Use Default ({formatPointTime(defDropoffTime)} - {defDropoffName})
+                                    </option>
+                                    {dropoffsList.map((d, dIdx) => {
+                                      const dCode = String(d.DropoffCode || d.dropoffCode || d.id || dIdx);
+                                      const dName = d.DropoffName || d.dropoffName || d.name || `Dropping ${dIdx + 1}`;
+                                      const dTime = d.DropoffTime || d.dropoffTime || d.time;
+                                      const dDate = getPointDayBadge(dTime, selectedBus?.date || dateParam, selectedBus?.departureTime, true);
+                                      return (
+                                        <option key={dCode} value={dCode}>
+                                          {dTime ? `${formatPointTime(dTime)}${dDate ? ` (${dDate})` : ""} - ` : ""}{dName}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 );
@@ -1198,9 +1336,14 @@ function TravellerDetails() {
               {/* Journey Route & Timing Section */}
               <div className="summary-route-timeline">
                 <div className="route-node dep">
-                  <span className="route-time">{selectedBus?.departureTime || "10:01"}</span>
+                  <span className="route-time">{formatPointTime(selectedBus?.departureTime || "10:01")}</span>
                   <strong className="route-city">{resolvedFromCity}</strong>
                   <span className="route-sub-loc">Boarding Point</span>
+                  {getPointDayBadge(selectedBus?.departureTime, selectedBus?.date || dateParam, selectedBus?.departureTime, false) && (
+                    <span className="route-sub-loc" style={{ color: "#2563eb", fontWeight: 600 }}>
+                      {getPointDayBadge(selectedBus?.departureTime, selectedBus?.date || dateParam, selectedBus?.departureTime, false)}
+                    </span>
+                  )}
                 </div>
 
                 <div className="route-connector-block">
@@ -1215,9 +1358,14 @@ function TravellerDetails() {
                 </div>
 
                 <div className="route-node arr">
-                  <span className="route-time">{selectedBus?.arrivalTime || "19:21"}</span>
+                  <span className="route-time">{formatPointTime(selectedBus?.arrivalTime || "19:21")}</span>
                   <strong className="route-city">{resolvedToCity}</strong>
                   <span className="route-sub-loc">Dropping Point</span>
+                  {getPointDayBadge(selectedBus?.arrivalTime, selectedBus?.date || dateParam, selectedBus?.departureTime, true) && (
+                    <span className="route-sub-loc" style={{ color: "#7c3aed", fontWeight: 600 }}>
+                      {getPointDayBadge(selectedBus?.arrivalTime, selectedBus?.date || dateParam, selectedBus?.departureTime, true)}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -1240,6 +1388,19 @@ function TravellerDetails() {
                       </div>
                       <span style={{ color: "#2563eb", fontWeight: 700, fontSize: "11px" }}>
                         {formatPointTime(selectedPickup?.PickupTime || selectedPickup?.time || selectedBus?.departureTime)}
+                        {getPointDayBadge(
+                          selectedPickup?.PickupTime || selectedPickup?.time || selectedBus?.departureTime,
+                          selectedBus?.date || dateParam,
+                          selectedBus?.departureTime,
+                          false
+                        )
+                          ? ` • ${getPointDayBadge(
+                              selectedPickup?.PickupTime || selectedPickup?.time || selectedBus?.departureTime,
+                              selectedBus?.date || dateParam,
+                              selectedBus?.departureTime,
+                              false
+                            )}`
+                          : ""}
                       </span>
                     </div>
                   </div>
@@ -1253,6 +1414,19 @@ function TravellerDetails() {
                       </div>
                       <span style={{ color: "#7c3aed", fontWeight: 700, fontSize: "11px" }}>
                         {formatPointTime(selectedDropoff?.DropoffTime || selectedDropoff?.time || selectedBus?.arrivalTime)}
+                        {getPointDayBadge(
+                          selectedDropoff?.DropoffTime || selectedDropoff?.time || selectedBus?.arrivalTime,
+                          selectedBus?.date || dateParam,
+                          selectedBus?.departureTime || selectedPickup?.PickupTime || selectedPickup?.time,
+                          true
+                        )
+                          ? ` • ${getPointDayBadge(
+                              selectedDropoff?.DropoffTime || selectedDropoff?.time || selectedBus?.arrivalTime,
+                              selectedBus?.date || dateParam,
+                              selectedBus?.departureTime || selectedPickup?.PickupTime || selectedPickup?.time,
+                              true
+                            )}`
+                          : ""}
                       </span>
                     </div>
                   </div>
