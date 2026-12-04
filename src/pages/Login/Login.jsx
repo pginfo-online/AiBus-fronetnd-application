@@ -194,7 +194,7 @@ function Login() {
             >
               Mobile OTP
             </button>
-            <button
+            {/* <button
               type="button"
               role="tab"
               aria-selected={activeTab === "login"}
@@ -206,7 +206,7 @@ function Login() {
               }}
             >
               Email & Password
-            </button>
+            </button> */}
           </div>
 
           {/* Alert Banners */}
@@ -225,7 +225,7 @@ function Login() {
           )}
 
           {/* Tab 1: SMS OTP VERIFICATION (FAST LOGIN & REGISTRATION) */}
-          {activeTab === "otp" ? (
+          {activeTab === "otp" && (
             otpStep === "request" ? (
               /* Step 1: Request OTP */
               <form onSubmit={handleSendOtp} className="auth-form" noValidate>
@@ -364,8 +364,10 @@ function Login() {
                 </button>
               </form>
             )
-          ) : (
-            /* Tab 2: EMAIL & PASSWORD SIGN IN */
+          )}
+
+          {/* Tab 2: EMAIL & PASSWORD SIGN IN (Commented out)
+          {activeTab === "login" && (
             <form onSubmit={handleLoginSubmit} className="auth-form" noValidate>
               <div className="auth-input-group">
                 <label htmlFor="login-email">Email Address</label>
@@ -433,6 +435,7 @@ function Login() {
               </button>
             </form>
           )}
+          */}
 
           {/* Security & Reassurance Footer */}
           <div className="auth-security-footer">
