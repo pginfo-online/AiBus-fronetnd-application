@@ -181,7 +181,9 @@ function SingleDeckCard({ deckTitle, gridData, selectedSeats, onSeatClick, seats
                           <User size={15} className="berth-silhouette-icon female" />
                         ) : status === "BLOCKED" ? (
                           <span className="berth-cross">×</span>
-                        ) : null}
+                        ) : (
+                          <span className="berth-seat-num">{seat.display}</span>
+                        )}
                       </div>
                     </button>
 
@@ -235,7 +237,9 @@ function SingleDeckCard({ deckTitle, gridData, selectedSeats, onSeatClick, seats
                           <User size={15} className="berth-silhouette-icon female" />
                         ) : status === "BLOCKED" ? (
                           <span className="berth-cross">×</span>
-                        ) : null}
+                        ) : (
+                          <span className="berth-seat-num">{seat.display}</span>
+                        )}
                       </div>
                     </button>
 
@@ -271,8 +275,14 @@ function ApiChartDeckLayout({ chartData, selectedSeats, onSeatClick, isSingleDec
     const layoutArray = chartData.ChartLayout?.Layout?.[deckName];
     if (!layoutInfo || !layoutArray) return null;
 
-    const maxRows = layoutInfo.MaxRows;
-    const maxCols = layoutInfo.MaxCols;
+    const maxRows = Math.max(
+      Number(layoutInfo.MaxRows ?? 0),
+      ...layoutArray.map((s) => Math.max(0, Number(s[1] ?? 0)) + Math.max(1, Number(s[4] ?? 1)) - 1)
+    );
+    const maxCols = Math.max(
+      Number(layoutInfo.MaxCols ?? 0),
+      ...layoutArray.map((s) => Math.max(0, Number(s[2] ?? 0)) + Math.max(1, Number(s[3] ?? 1)) - 1)
+    );
     const isLower = deckName.toLowerCase().includes("lower") || deckName === "1";
 
     // Detect occupied columns so empty gangway columns don't collapse to 0px in CSS Grid
@@ -387,15 +397,22 @@ function ApiChartDeckLayout({ chartData, selectedSeats, onSeatClick, isSingleDec
             />
           ))}
           {layoutArray.map((seatData) => {
-            const [seq_no, row, col, width, height, seat_type] = seatData;
-            const display = chartData.ChartSeats?.Seats?.[seq_no] || `${seq_no}`;
+            const seq_no = seatData[0];
+            const row = Math.max(0, Number(seatData[1] ?? 0));
+            const col = Math.max(0, Number(seatData[2] ?? 0));
+            const width = Math.max(1, Number(seatData[3] ?? 1));
+            const height = Math.max(1, Number(seatData[4] ?? 1));
+            const seat_type = seatData[5];
+
+            const rawChartSeat = String(chartData.ChartSeats?.Seats?.[seq_no] ?? "").trim();
+            const foundLayoutItem = Array.isArray(chartData.Layout)
+              ? chartData.Layout.find((s) => s.seq_no === seq_no || (rawChartSeat && s.seat_no === rawChartSeat))
+              : null;
+            const display = rawChartSeat || String(foundLayoutItem?.seat_no || seq_no);
+
             const statusVal = chartData.SeatsStatus?.Status?.[seq_no] ?? 1;
             const fareArray = chartData.SeatsStatus?.Fares?.[seq_no];
             const price = fareArray ? fareArray[0] : 11;
-
-            const foundLayoutItem = Array.isArray(chartData.Layout)
-              ? chartData.Layout.find((s) => s.seat_no === String(display) || s.seq_no === seq_no)
-              : null;
 
             const totalFare = Number(foundLayoutItem?.total_fare || (fareArray ? fareArray[0] : null) || price);
             const baseFare = Number(foundLayoutItem?.base_fare || (fareArray && fareArray.length > 1 ? fareArray[1] : null) || totalFare);
@@ -476,7 +493,10 @@ function ApiChartDeckLayout({ chartData, selectedSeats, onSeatClick, isSingleDec
                       <span className="berth-pillow-bar" />
                       <div className="berth-inner-center">
                         {isSelected ? (
-                          <Check size={14} className="berth-check-icon" strokeWidth={3} />
+                          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "2px" }}>
+                            <Check size={13} className="berth-check-icon" strokeWidth={3} />
+                            <span className="berth-seat-num selected-num">{display}</span>
+                          </div>
                         ) : statusVal === -2 ? (
                           <User size={14} className="berth-silhouette-icon male" />
                         ) : statusVal === -3 ? (

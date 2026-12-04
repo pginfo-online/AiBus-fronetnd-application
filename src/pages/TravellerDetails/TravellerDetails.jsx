@@ -241,7 +241,17 @@ function TravellerDetails() {
     return Array.isArray(location.state?.selectedSeats) ? location.state.selectedSeats : [];
   }, [location.state?.selectedSeats]);
 
-  // 2. Generate Passenger Form entries based on selected seats
+  const travellerDraftKey = `aibus_traveller_draft_${busId || "bus"}_${seatsParam || "seats"}`;
+  const savedDraft = useMemo(() => {
+    try {
+      const raw = sessionStorage.getItem(travellerDraftKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }, [travellerDraftKey]);
+
+  // 2. Generate Passenger Form entries based on selected seats (restoring draft when returning from Review & Pay)
   const [travellers, setTravellers] = useState(() =>
     selectedSeats.map((seat, index) => {
       const seatObj =
@@ -251,6 +261,10 @@ function TravellerDetails() {
             (String(s.id) === String(seat) || String(s.display) === String(seat) || String(s.seatNo) === String(seat))
         ) || (typeof seat === "object" ? seat : null);
       const seatNoStr = typeof seat === "object" ? seat.display || seat.seatNo || seat.id : String(seat);
+      const draftPax =
+        Array.isArray(savedDraft?.travellers)
+          ? savedDraft.travellers.find((d) => String(d.seat) === String(seatNoStr)) || savedDraft.travellers[index]
+          : null;
       const seatTotalFare = Number(seatObj?.total_fare || seatObj?.price || (typeof seat === "object" ? seat.price : null) || selectedBus?.TotalFare || selectedBus?.price || 107);
       const seatBaseFare = Number(seatObj?.base_fare || (seatObj?.price && seatObj?.service_tax ? seatObj.price - seatObj.service_tax : null) || selectedBus?.BaseFare || (seatTotalFare > 2 ? seatTotalFare - 2 : seatTotalFare) || 105);
       const seatTax = Number(seatObj?.service_tax ?? selectedBus?.ServiceTax ?? Math.max(0, seatTotalFare - seatBaseFare));
@@ -262,9 +276,11 @@ function TravellerDetails() {
         baseFare: seatBaseFare,
         serviceTax: seatTax,
         seatTypeId,
-        name: index === 0 && loggedInUser?.name ? loggedInUser.name : "",
-        age: index === 0 && loggedInUser?.age ? String(loggedInUser.age) : "",
-        gender: index === 0 && loggedInUser?.gender ? loggedInUser.gender : "Male",
+        name: draftPax?.name ?? (index === 0 && loggedInUser?.name ? loggedInUser.name : ""),
+        age: draftPax?.age !== undefined && draftPax?.age !== null ? String(draftPax.age) : (index === 0 && loggedInUser?.age ? String(loggedInUser.age) : ""),
+        gender: draftPax?.gender || (index === 0 && loggedInUser?.gender ? loggedInUser.gender : "Male"),
+        customPickup: draftPax?.customPickup || null,
+        customDropoff: draftPax?.customDropoff || null,
       };
     })
   );
@@ -312,17 +328,52 @@ function TravellerDetails() {
 
   // Contact Info State
   const [contactMobile, setContactMobile] = useState(() =>
-    cleanMobileNumber(loggedInUser?.mobile || loggedInUser?.phone || "")
+    cleanMobileNumber(savedDraft?.contactMobile ?? (loggedInUser?.mobile || loggedInUser?.phone || ""))
   );
   const [contactEmail, setContactEmail] = useState(
-    loggedInUser?.email && !loggedInUser?.email.includes("mobile.aibus.app") ? loggedInUser.email : ""
+    () =>
+      savedDraft?.contactEmail ??
+      (loggedInUser?.email && !loggedInUser?.email.includes("mobile.aibus.app") ? loggedInUser.email : "")
   );
-  const [sendWhatsApp, setSendWhatsApp] = useState(true);
+  const [sendWhatsApp, setSendWhatsApp] = useState(
+    () => (savedDraft?.sendWhatsApp !== undefined ? Boolean(savedDraft.sendWhatsApp) : true)
+  );
 
   // Optional GST State
-  const [showGst, setShowGst] = useState(false);
-  const [gstNumber, setGstNumber] = useState("");
-  const [gstCompany, setGstCompany] = useState("");
+  const [showGst, setShowGst] = useState(() => Boolean(savedDraft?.gstNumber || savedDraft?.gstCompany));
+  const [gstNumber, setGstNumber] = useState(() => savedDraft?.gstNumber || "");
+  const [gstCompany, setGstCompany] = useState(() => savedDraft?.gstCompany || "");
+
+  // Persist draft to sessionStorage so returning via "Edit Info" from Review & Pay keeps all inputs
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        travellerDraftKey,
+        JSON.stringify({
+          travellers,
+          contactMobile,
+          contactEmail,
+          sendWhatsApp,
+          gstNumber,
+          gstCompany,
+          selectedPickup,
+          selectedDropoff,
+        })
+      );
+    } catch {
+      // Ignore storage quota error
+    }
+  }, [
+    travellerDraftKey,
+    travellers,
+    contactMobile,
+    contactEmail,
+    sendWhatsApp,
+    gstNumber,
+    gstCompany,
+    selectedPickup,
+    selectedDropoff,
+  ]);
 
   // Promo Code State
   const [promoCode, setPromoCode] = useState("");

@@ -884,7 +884,26 @@ function BookingConfirmation() {
                 <button
                   type="button"
                   className="edit-details-btn"
-                  onClick={() => navigate(-1)}
+                  onClick={() => {
+                    try {
+                      const seatsStr = searchParams.get("seats") || selectedSeats.join(",");
+                      const draftKey = `aibus_traveller_draft_${busId || "bus"}_${seatsStr || "seats"}`;
+                      sessionStorage.setItem(
+                        draftKey,
+                        JSON.stringify({
+                          travellers,
+                          contactMobile,
+                          contactEmail,
+                          sendWhatsApp: searchParams.get("sendWhatsApp") !== "false",
+                          selectedPickup: pickupPoint,
+                          selectedDropoff: dropoffPoint,
+                        })
+                      );
+                    } catch {
+                      // ignore
+                    }
+                    navigate(-1);
+                  }}
                 >
                   Edit Info
                 </button>
