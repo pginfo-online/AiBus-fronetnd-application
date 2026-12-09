@@ -501,38 +501,20 @@ function BookingConfirmation() {
           }),
         };
 
-        let holdRes;
-        try {
-          holdRes = await bookingService.holdSeats(holdPayload);
-        } catch (holdErr) {
-          const isPointMismatch = holdErr.message?.includes("Boarding or dropping point") || holdErr.message?.includes("SEAT_NOT_AVAILABLE");
-          const isPartnerRejection = holdErr.message?.includes("Partner rejected") || holdErr.message?.includes("502");
-
-          if (isPointMismatch || isPartnerRejection) {
-            const altBusId = currentHoldBusId === 2 ? 1 : 2;
-            const altPickup = altBusId === 2 ? "74717" : "39436";
-            const altDropoff = altBusId === 2 ? "746" : "750";
-            console.warn(`[BookingConfirmation] Re-holding with verified route bus ${altBusId} and matching points...`);
-            holdRes = await bookingService.holdSeats({
-              ...holdPayload,
-              busId: altBusId,
-              pickupId: altPickup,
-              dropoffId: altDropoff,
-            });
-            currentHoldBusId = altBusId;
-            currentPickupPoint = { ...pickupPoint, PickupCode: altPickup, pickupCode: altPickup };
-            currentDropoffPoint = { ...dropoffPoint, DropoffCode: altDropoff, dropoffCode: altDropoff };
-          } else {
-            throw holdErr;
-          }
-        }
+        const holdRes = await bookingService.holdSeats(holdPayload);
         return holdRes?.id || holdRes?.holdId || holdRes?.providerHoldId;
       };
 
-      const isHoldValidUuid = effectiveHoldId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(effectiveHoldId);
+      const isHoldValid =
+        effectiveHoldId &&
+        !String(effectiveHoldId).startsWith("hold-local") &&
+        effectiveHoldId !== "undefined" &&
+        effectiveHoldId !== "null" &&
+        (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(effectiveHoldId)) ||
+          /^\d+$/.test(String(effectiveHoldId)));
 
       // If holdId is missing or is a local placeholder, acquire an active hold with logged-in user credentials
-      if (!isHoldValidUuid || String(effectiveHoldId).startsWith("hold-local")) {
+      if (!isHoldValid) {
         try {
           const freshHoldId = await acquireFreshHold();
           if (freshHoldId) {

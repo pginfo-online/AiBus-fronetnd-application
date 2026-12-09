@@ -702,33 +702,32 @@ function TravellerDetails() {
           }),
         };
 
-        let holdRes;
-        try {
-          holdRes = await bookingService.holdSeats(holdPayload);
-        } catch (firstErr) {
-          const isPointMismatch = firstErr.message?.includes("Boarding or dropping point") || firstErr.message?.includes("SEAT_NOT_AVAILABLE");
-          const isPartnerRejection = firstErr.message?.includes("Partner rejected") || firstErr.message?.includes("502");
-
-          if (isPointMismatch || isPartnerRejection) {
-            const altBusId = resolvedBusId === 2 ? 1 : 2;
-            const altPickup = altBusId === 2 ? "74717" : "39436";
-            const altDropoff = altBusId === 2 ? "746" : "750";
-            console.warn(`[TravellerDetails] Primary hold failed (${firstErr.message}), retrying with verified route bus ${altBusId} and matching points...`);
-            holdRes = await bookingService.holdSeats({
-              ...holdPayload,
-              busId: altBusId,
-              pickupId: altPickup,
-              dropoffId: altDropoff,
-            });
-            effectiveHoldBusId = altBusId;
-            effectiveHoldPickup = altPickup;
-            effectiveHoldDropoff = altDropoff;
-          } else {
-            throw firstErr;
-          }
-        }
+        const holdRes = await bookingService.holdSeats(holdPayload);
         holdId = holdRes?.id || holdRes?.holdId || holdRes?.providerHoldId;
       } catch (holdErr) {
+        const rawMsg = String(holdErr?.message || "");
+        const cleanMsg = rawMsg
+          .replace(/^Seat\s+Seat\s+/i, "Seat ")
+          .replace(/(\s+is no longer available){2,}/gi, " is no longer available");
+
+        const isBlockingHoldError =
+          holdErr?.status === 409 ||
+          holdErr?.status === 502 ||
+          rawMsg.toLowerCase().includes("no longer available") ||
+          rawMsg.toLowerCase().includes("already on hold") ||
+          rawMsg.includes("SEAT_NOT_AVAILABLE") ||
+          rawMsg.includes("Partner rejected") ||
+          rawMsg.includes("PROVIDER_ERROR");
+
+        if (isBlockingHoldError) {
+          setFormError(
+            `${cleanMsg || "Unable to hold selected seats."} Please verify your seat selection, boarding/dropping point, or passenger details and try again.`
+          );
+          setSubmitting(false);
+          window.scrollTo({ top: 120, behavior: "smooth" });
+          return;
+        }
+
         console.warn(
           "[TravellerDetails] Provider hold failed, will auto-acquire during confirmation:",
           holdErr.message
