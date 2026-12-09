@@ -270,7 +270,10 @@ export const bookingService = {
         err.message ||
         "Failed to hold seats with GDS provider";
       console.error("[HoldSeats Error]", errorMsg);
-      throw new Error(errorMsg);
+      const wrappedErr = new Error(errorMsg);
+      wrappedErr.status = err.response?.status;
+      wrappedErr.code = errData?.error?.code || errData?.code;
+      throw wrappedErr;
     }
   },
 
