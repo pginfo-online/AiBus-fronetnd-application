@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -11,19 +11,18 @@ import {
 import {
   BusFront,
   Check,
-  CheckCircle2,
-  Clock,
+  MapPin,
   Copy,
   Download,
   Headphones,
-  Loader2,
+  Users,
   Mail,
   RefreshCw,
   ShieldCheck,
   Ticket,
 } from "lucide-react";
 import { z } from "zod";
-import { api } from "@/src/api/client";
+import { api, ApiError } from "@/src/api/client";
 import {
   booking,
   bookingPage,
@@ -36,19 +35,31 @@ import { useText, useToast } from "@/src/components/providers";
 import { SignIn, isSignedOut, useProfile } from "@/src/features/auth";
 import { dateLabel, departureTime, fare } from "@/src/features/journey";
 import { openCheckout } from "@/src/features/razorpay";
-import { resumePaymentIntent, verifyReceipt } from "@/src/features/checkout-requests";
+import {
+  resumePaymentIntent,
+  verifyReceipt,
+} from "@/src/features/checkout-requests";
 import {
   TRANSITIONAL_BOOKING_STATUSES,
   useBookingLive,
 } from "@/src/features/use-booking-live";
 
+import { Boarding, Stops, TicketActions } from "./ticket-view";
+import { needsUpdates } from "./trip-tools";
+import { daysAhead } from "./journey";
+
 const filters = [
+  ["ALL", "All", "सभी"],
   ["UPCOMING", "Upcoming", "आगामी"],
   ["PAST_TRIPS", "Past trips", "पिछली यात्राएँ"],
   ["CANCELLED", "Cancelled", "रद्द"],
 ] as const;
 
 type TripFilter = (typeof filters)[number][0];
+
+function accessDenied(error: unknown) {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
+}
 
 function statusLabel(status: string) {
   return status.replace(/_/g, " ").toLowerCase();
@@ -91,28 +102,34 @@ export function Bookings() {
   const rawFilter = params.get("filter");
   const filter: TripFilter = filters.some(([key]) => key === rawFilter)
     ? (rawFilter as TripFilter)
-    : "UPCOMING";
+    : "ALL";
   const profile = useProfile();
   const list = useInfiniteQuery({
-    queryKey: ["session", "bookings", filter],
+    queryKey: ["session", "bookings", filter, profile.data?.id],
     enabled: Boolean(profile.data),
+    staleTime: 0,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
       api("bookings/my-bookings", bookingPage, {
         session: true,
         signal,
-        query: { limit: 15, filter, cursor: pageParam },
+        query: {
+          limit: 15,
+          filter: filter === "ALL" ? undefined : filter,
+          cursor: pageParam,
+        },
       }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     refetchInterval: (query) => {
+      if (accessDenied(query.state.error)) return false;
       const rows = query.state.data?.pages.flatMap((page) => page.items) ?? [];
-      const hasPending = rows.some((row) =>
-        TRANSITIONAL_BOOKING_STATUSES.has(row.status),
-      );
-      return hasPending ? 4000 : false;
+      return rows.some(needsUpdates)
+        ? Math.min(60_000, 8000 * (query.state.data?.pages.length || 1))
+        : false;
     },
   });
 
+  if (list.isError && isSignedOut(list.error)) return <SignIn />;
   if (profile.isPending)
     return <Skeleton label={t("Loading bookings", "बुकिंग लोड हो रही हैं")} />;
   if (profile.isError)
@@ -122,10 +139,30 @@ export function Bookings() {
       <Problem error={profile.error} retry={() => void profile.refetch()} />
     );
 
-  const items = list.data?.pages.flatMap((page) => page.items) ?? [];
+  const rows = list.data?.pages.flatMap((page) => page.items) ?? [];
+  const items = [...new Map(rows.map((row) => [row.id, row])).values()];
+  const today = daysAhead(0);
+  const upcoming = (item: (typeof items)[number]) =>
+    item.journeyDate >= today &&
+    !item.cancelledAt &&
+    (item.status === "CONFIRMED" ||
+      TRANSITIONAL_BOOKING_STATUSES.has(item.status));
+  const groups = [
+    {
+      future: true,
+      trips: items
+        .filter(upcoming)
+        .sort((a, b) =>
+          (a.pickupTime || a.journeyDate).localeCompare(
+            b.pickupTime || b.journeyDate,
+          ),
+        ),
+    },
+    { future: false, trips: items.filter((item) => !upcoming(item)) },
+  ];
 
   return (
-    <div className="stack">
+    <div className="stack trips-page">
       <div className="rb-page-head">
         <div>
           <h1>{t("My bookings", "मेरी बुकिंग")}</h1>
@@ -136,6 +173,18 @@ export function Bookings() {
             )}
           </p>
         </div>
+        <button
+          type="button"
+          className="icon-button"
+          disabled={list.isFetching}
+          onClick={() => void list.refetch()}
+          aria-label={t("Refresh trips", "यात्राएँ ताज़ा करें")}
+        >
+          <RefreshCw
+            className={list.isFetching ? "rb-spin" : undefined}
+            size={20}
+          />
+        </button>
         <Link href="/manage" className="button secondary pill-btn">
           {t("Lookup by PNR / Booking ID", "पीएनआर से खोजें")}
         </Link>
@@ -143,15 +192,14 @@ export function Bookings() {
 
       <div
         className="tabs"
-        role="tablist"
+        role="group"
         aria-label={t("Trip filter", "यात्रा फ़िल्टर")}
       >
         {filters.map(([key, en, hi]) => (
           <button
             key={key}
             type="button"
-            role="tab"
-            aria-selected={filter === key}
+            aria-pressed={filter === key}
             className={filter === key ? "tab active" : "tab"}
             onClick={() => router.replace("/bookings?filter=" + key)}
           >
@@ -160,56 +208,111 @@ export function Bookings() {
         ))}
       </div>
 
+      {list.isError && (
+        <Problem
+          error={list.error}
+          retry={() =>
+            void (list.isFetchNextPageError
+              ? list.fetchNextPage()
+              : list.refetch())
+          }
+        />
+      )}
       {list.isPending ? (
         <Skeleton label={t("Loading trips", "यात्राएँ लोड हो रही हैं")} rows={3} />
-      ) : list.isError ? (
-        <Problem error={list.error} retry={() => void list.refetch()} />
-      ) : items.length ? (
-        <div className="stack">
-          {items.map((item) => (
-            <Link
-              key={item.id}
-              href={"/bookings/" + item.id}
-              className="rb-trip-row-card"
-            >
-              <div className="rb-trip-row-left">
-                <span className="rb-trip-row-icon" aria-hidden>
-                  <BusFront size={20} />
-                </span>
-                <div>
-                  <div className="rb-trip-row-title">
-                    <strong>
-                      {item.fromCityName} → {item.toCityName}
-                    </strong>
-                    <span className="status-pill" data-status={item.status}>
-                      {statusLabel(item.status)}
-                    </span>
+      ) : items.length && !accessDenied(list.error) ? (
+        <div className="stack trip-enter" key={filter}>
+          {groups.map(
+            ({ future, trips }) =>
+              trips.length > 0 && (
+                <section className="stack" key={future ? "future" : "past"}>
+                  {filter === "ALL" && !future && (
+                    <h2>{t("Past bookings", "पिछली बुकिंग")}</h2>
+                  )}
+                  <div className={future ? "trip-gallery" : "stack"}>
+                    {trips.map((item) => (
+                      <article className="trip-shell" key={item.id}>
+                        {future && (
+                          <div className="trip-sky">
+                            <div>
+                              <strong>
+                                {departureTime(item.pickupTime || "")}
+                              </strong>
+                              {item.journeyDate === today &&
+                                t("Today, ", "आज, ")}
+                              {dateLabel(item.journeyDate)}
+                            </div>
+                            <Link
+                              href={"/bookings/" + item.id + "?view=boarding"}
+                            >
+                              <MapPin size={16} />
+                              {t("Boarding point", "बोर्डिंग पॉइंट")}
+                            </Link>
+                          </div>
+                        )}
+                        <Link
+                          href={"/bookings/" + item.id}
+                          className="rb-trip-row-card"
+                        >
+                          <div className="rb-trip-row-left">
+                            <span className="rb-trip-row-icon" aria-hidden>
+                              <BusFront size={20} />
+                            </span>
+                            <div>
+                              <div className="rb-trip-row-title">
+                                <strong>
+                                  {item.fromCityName} → {item.toCityName}
+                                </strong>
+                                <span
+                                  className="status-pill"
+                                  data-status={item.status}
+                                >
+                                  {statusLabel(item.status)}
+                                </span>
+                              </div>
+                              <p className="muted">
+                                {dateLabel(item.journeyDate)} ·{" "}
+                                {item.operatorName}
+                              </p>
+                              {item.pickupLocation && (
+                                <p className="muted">
+                                  {item.pickupLocation} →{" "}
+                                  {item.dropoffLocation || item.toCityName}
+                                </p>
+                              )}
+                              <small className="muted">
+                                {!!item.seats?.length && (
+                                  <>
+                                    <Users size={14} aria-hidden />{" "}
+                                    {item.seats.length} ·{" "}
+                                  </>
+                                )}
+                                {item.bookingNumber}
+                                {item.ticket?.pnrNumber
+                                  ? ` · PNR ${item.ticket.pnrNumber}`
+                                  : ""}
+                              </small>
+                            </div>
+                          </div>
+                          <div className="rb-trip-row-right">
+                            <strong>{fare(item.totalFare)}</strong>
+                            <span className="rb-link-cta">
+                              {t("See details", "विवरण देखें")}
+                            </span>
+                          </div>
+                        </Link>
+                      </article>
+                    ))}
                   </div>
-                  <p className="muted">
-                    {dateLabel(item.journeyDate)} · {item.operatorName}
-                  </p>
-                  <small className="muted">
-                    {item.bookingNumber}
-                    {item.ticket?.pnrNumber
-                      ? ` · PNR ${item.ticket.pnrNumber}`
-                      : ""}
-                  </small>
-                </div>
-              </div>
-              <div className="rb-trip-row-right">
-                <strong>{fare(item.totalFare)}</strong>
-                <span className="rb-link-cta">
-                  {t("See details", "विवरण देखें")}
-                </span>
-              </div>
-            </Link>
-          ))}
+                </section>
+              ),
+          )}
           {list.hasNextPage && (
             <div className="center-row">
               <button
                 type="button"
                 className="button secondary pill-btn"
-                disabled={list.isFetchingNextPage}
+                disabled={list.isFetching}
                 onClick={() => void list.fetchNextPage()}
               >
                 {list.isFetchingNextPage
@@ -219,7 +322,7 @@ export function Bookings() {
             </div>
           )}
         </div>
-      ) : (
+      ) : list.isError ? null : (
         <Empty title={t("No trips in this tab", "इस टैब में कोई यात्रा नहीं")}>
           <p>
             {t(
@@ -268,7 +371,8 @@ function CancelTrip({
 
   if (
     !active.length ||
-    !["CONFIRMED", "CANCELLATION_REQUESTED"].includes(trip.status)
+    trip.status !== "CONFIRMED" ||
+    trip.journeyDate < daysAhead(0)
   )
     return null;
 
@@ -307,7 +411,10 @@ function CancelTrip({
           "केवल पूर्ण टिकट रद्दीकरण समर्थित है। पुष्टि से पहले सभी सीटों के रिफंड शुल्क देखें।",
         )}
       </p>
-      <div className="rb-chip-wrap" aria-label={t("Seats on ticket", "टिकट की सीटें")}>
+      <div
+        className="rb-chip-wrap"
+        aria-label={t("Seats on ticket", "टिकट की सीटें")}
+      >
         {active.map((seat) => (
           <span key={seat.seatNo} className="rb-seat-chip">
             Seat {seat.seatNo}
@@ -342,10 +449,16 @@ function CancelTrip({
           <Dialog.Overlay className="dialog-overlay" />
           <Dialog.Content className="confirm-dialog stack">
             <Dialog.Title>
-              {t("Confirm full ticket cancellation", "पूर्ण टिकट रद्दीकरण की पुष्टि करें")}
+              {t(
+                "Confirm full ticket cancellation",
+                "पूर्ण टिकट रद्दीकरण की पुष्टि करें",
+              )}
             </Dialog.Title>
             <Dialog.Description>
-              {t("All seats on this ticket will be cancelled:", "इस टिकट की सभी सीटें रद्द हो जाएँगी:")}{" "}
+              {t(
+                "All seats on this ticket will be cancelled:",
+                "इस टिकट की सभी सीटें रद्द हो जाएँगी:",
+              )}{" "}
               <strong>{active.map((s) => s.seatNo).join(", ")}</strong>
             </Dialog.Description>
             {quote.isPending && (
@@ -406,7 +519,12 @@ function CancelTrip({
               <button
                 type="button"
                 className="button primary pill-btn"
-                disabled={cancelling || !quote.data?.IsCancellable}
+                disabled={
+                  cancelling ||
+                  quote.isFetching ||
+                  quote.isError ||
+                  !quote.data?.IsCancellable
+                }
                 onClick={confirmCancel}
               >
                 {cancelling
@@ -425,6 +543,11 @@ export function BookingDetail({ id }: { id: string }) {
   const t = useText();
   const showToast = useToast((s) => s.show);
   const client = useQueryClient();
+  const params = useSearchParams();
+  const [view, setView] = useState(
+    params.get("view") === "boarding" ? "boarding" : "ticket",
+  );
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfError, setPdfError] = useState<string>();
   const [emailBusy, setEmailBusy] = useState(false);
   const [resumeBusy, setResumeBusy] = useState(false);
@@ -432,31 +555,49 @@ export function BookingDetail({ id }: { id: string }) {
 
   const query = useQuery({
     queryKey: ["session", "booking", id],
+    staleTime: 0,
     queryFn: ({ signal }) =>
       api("bookings/" + id, booking, { session: true, signal }),
     refetchInterval: (q) => {
-      const status = q.state.data?.status;
-      if (!status) return false;
-      if (status === "PAYMENT_SUCCESS" || status === "BOOKING_REQUESTED") return 2000;
-      if (TRANSITIONAL_BOOKING_STATUSES.has(status)) return 3500;
-      return false;
+      if (
+        accessDenied(q.state.error) ||
+        !q.state.data ||
+        !needsUpdates(q.state.data)
+      )
+        return false;
+      const count = q.state.dataUpdateCount + q.state.errorUpdateCount;
+      return count < 5 ? 2500 : count < 10 ? 6000 : 30000;
     },
   });
 
-  const live = useBookingLive(id, query.data?.status);
+  const live = useBookingLive(
+    id,
+    accessDenied(query.error) ? undefined : query.data?.status,
+  );
+
+  const status = query.data?.status;
+  useEffect(() => {
+    if (status) {
+      void client.invalidateQueries({ queryKey: ["session", "bookings"] });
+      if (["CONFIRMED", "CANCELLED", "REFUNDED"].includes(status))
+        void client.invalidateQueries({ queryKey: ["session", "profile"] });
+    }
+  }, [status, client]);
 
   if (query.isPending)
     return (
-      <Skeleton label={t("Loading booking", "बुकिंग लोड हो रही है")} rows={3} />
+      <div className="pass-placeholder">
+        <Skeleton label={t("Loading booking", "बुकिंग लोड हो रही है")} rows={4} />
+      </div>
     );
-  if (query.isError)
+  if (query.isError && (!query.data || accessDenied(query.error)))
     return isSignedOut(query.error) ? (
       <SignIn />
     ) : (
       <Problem error={query.error} retry={() => void query.refetch()} />
     );
 
-  const trip = query.data;
+  const trip = query.data!;
   const pnr = trip.ticket?.pnrNumber || trip.providerPnrNo;
   const ticketNo = trip.ticket?.ticketNumber || trip.providerTicketNo;
   const isConfirming =
@@ -465,20 +606,22 @@ export function BookingDetail({ id }: { id: string }) {
     trip.status === "BOOKING_UNKNOWN";
   const pendingRazorpay = trip.payments?.find(
     (p) =>
-      p.gateway === "RAZORPAY" &&
-      p.gatewayOrderId &&
-      ["PENDING", "PROCESSING", "FAILED", "TIMED_OUT"].includes(p.status),
+      p.gateway === "RAZORPAY" && p.gatewayOrderId && p.status === "PENDING",
   );
   const canResumePayment =
-    ["HELD", "PAYMENT_PENDING", "PAYMENT_FAILED"].includes(trip.status) &&
+    !query.isError &&
+    trip.status === "PAYMENT_PENDING" &&
     Boolean(pendingRazorpay?.gatewayOrderId);
 
   async function downloadTicket() {
+    setPdfBusy(true);
     setPdfError(undefined);
     try {
       await downloadTicketPdf(trip.id);
     } catch (error) {
       setPdfError(error instanceof Error ? error.message : "Download failed.");
+    } finally {
+      setPdfBusy(false);
     }
   }
 
@@ -503,7 +646,7 @@ export function BookingDetail({ id }: { id: string }) {
         intent,
         async (receipt) => {
           try {
-            await verifyReceipt(
+            const result = await verifyReceipt(
               {
                 booking: trip,
                 paymentIntent: intent,
@@ -512,6 +655,14 @@ export function BookingDetail({ id }: { id: string }) {
               },
               receipt,
             );
+            if (result.status !== "SUCCESS") {
+              showToast(
+                t("Checking payment status…", "भुगतान की जाँच जारी है…"),
+                "info",
+              );
+              void query.refetch();
+              return;
+            }
             showToast(
               t(
                 "Payment received! Confirming your ticket automatically…",
@@ -519,19 +670,24 @@ export function BookingDetail({ id }: { id: string }) {
               ),
               "success",
             );
-            await client.invalidateQueries({ queryKey: ["session", "booking", id] });
+            await client.invalidateQueries({
+              queryKey: ["session", "booking", id],
+            });
           } catch {
             showToast(
               t(
-                "Payment recorded. Checking status automatically…",
+                "Checking payment status automatically…",
                 "भुगतान की स्थिति स्वतः जाँची जा रही है…",
               ),
               "info",
             );
             void query.refetch();
+          } finally {
+            setResumeBusy(false);
           }
         },
         () => {
+          setResumeBusy(false);
           showToast(
             t("Checkout closed before completing payment.", "चेकआउट बंद हो गया।"),
             "info",
@@ -541,7 +697,10 @@ export function BookingDetail({ id }: { id: string }) {
         (failure) => {
           showToast(
             failure.description ||
-              t("Payment failed. You can retry.", "भुगतान विफल हुआ। पुनः प्रयास करें।"),
+              t(
+                "Payment failed. You can retry.",
+                "भुगतान विफल हुआ। पुनः प्रयास करें।",
+              ),
             "info",
           );
           void query.refetch();
@@ -554,7 +713,6 @@ export function BookingDetail({ id }: { id: string }) {
           : t("Could not resume payment.", "भुगतान पुनः शुरू नहीं हो सका।"),
         "info",
       );
-    } finally {
       setResumeBusy(false);
     }
   }
@@ -596,14 +754,141 @@ export function BookingDetail({ id }: { id: string }) {
   async function copyValue(label: string, val: string) {
     try {
       await navigator.clipboard.writeText(val);
-    } catch {}
+    } catch {
+      showToast(
+        t(
+          "Copy unavailable. Select the number to copy it.",
+          "नंबर चुनकर कॉपी करें।",
+        ),
+        "info",
+      );
+      return;
+    }
     setCopiedField(label);
     showToast(`${label} copied`);
     setTimeout(() => setCopiedField(null), 1500);
   }
 
+  const pass = (
+    <article className="rb-boarding-pass">
+      <div className="rb-bp-dark">
+        <div className="rb-bp-top">
+          <span className="rb-bp-tag">
+            <Ticket size={14} aria-hidden />
+            {trip.bookingNumber}
+          </span>
+          <span className="status-pill" data-status={trip.status}>
+            {statusLabel(trip.status)}
+          </span>
+        </div>
+        <Stops trip={trip} />
+      </div>
+
+      <div className="rb-bp-divider" aria-hidden />
+
+      <div className="rb-bp-stub stack">
+        <div>
+          <strong>{trip.operatorName}</strong>
+          <p className="muted">
+            {trip.busType
+              .replaceAll("_", " ")
+              .toLowerCase()
+              .replace(/\b[a-z]/g, (c) => c.toUpperCase())
+              .replace(/\bAc\b/g, "AC")}
+          </p>
+        </div>
+        {!trip.passengers?.length && !!trip.seats?.length && (
+          <div className="rb-chip-wrap">
+            {trip.seats.map((seat) => (
+              <span key={seat.seatNo} className="rb-seat-chip">
+                {t("Seat", "सीट")} {seat.seatNo}
+              </span>
+            ))}
+          </div>
+        )}
+        {(ticketNo || pnr) && (
+          <div className="rb-bp-codes">
+            {ticketNo && (
+              <div className="rb-code-box">
+                <small>{t("Ticket #", "टिकट नंबर")}</small>
+                <div>
+                  <strong>{ticketNo}</strong>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() => copyValue("Ticket #", ticketNo)}
+                    aria-label="Copy ticket number"
+                  >
+                    {copiedField === "Ticket #" ? (
+                      <Check size={14} />
+                    ) : (
+                      <Copy size={14} />
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+            {pnr && (
+              <div className="rb-code-box">
+                <small>PNR</small>
+                <div>
+                  <strong>PNR {pnr}</strong>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() => copyValue("PNR", pnr)}
+                    aria-label="Copy PNR"
+                  >
+                    {copiedField === "PNR" ? (
+                      <Check size={14} />
+                    ) : (
+                      <Copy size={14} />
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {trip.passengers && trip.passengers.length > 0 && (
+          <div className="stack">
+            <small className="muted">{t("Passengers", "यात्री")}</small>
+            {trip.passengers.map((p) => (
+              <div key={p.seatNo} className="rb-bp-pax-row">
+                <span>
+                  <strong>{p.name}</strong> · {p.gender}, {p.age}y
+                </span>
+                <span className="rb-seat-chip">Seat {p.seatNo}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="rb-fare-summary-box">
+          {Number(trip.discountAmount ?? 0) > 0 && (
+            <div className="rb-fare-line green">
+              <span>{t("Coupon savings", "कूपन बचत")}</span>
+              <span>-{fare(trip.discountAmount ?? 0)}</span>
+            </div>
+          )}
+          {Number(trip.walletAmount ?? 0) > 0 && (
+            <div className="rb-fare-line">
+              <span>{t("Paid via Wallet", "वॉलेट भुगतान")}</span>
+              <span>{fare(trip.walletAmount ?? 0)}</span>
+            </div>
+          )}
+          <div className="rb-fare-line total">
+            <strong>{t("Total fare", "कुल किराया")}</strong>
+            <strong>{fare(trip.totalFare)}</strong>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+
   return (
-    <div className="stack">
+    <div className="stack trips-page">
       <div className="rb-page-head">
         <div>
           <Link href="/bookings" className="rb-link-cta">
@@ -630,85 +915,81 @@ export function BookingDetail({ id }: { id: string }) {
         </button>
       </div>
 
-      {/* Live real-time post-payment confirmation tracker */}
+      {query.isError && (
+        <Problem error={query.error} retry={() => void query.refetch()} />
+      )}
       {isConfirming && (
-        <section className="rb-live-confirm-banner" aria-live="polite">
-          <div className="rb-live-confirm-head">
-            <div className="rb-live-badge">
-              <Loader2 size={16} className="rb-spin" aria-hidden />
-              <span>
-                {live.connected
-                  ? t("Live updates active", "लाइव अपडेट सक्रिय")
-                  : t("Auto-updating status", "स्थिति स्वतः अपडेट हो रही है")}
-              </span>
-            </div>
-            <strong>
-              {trip.status === "BOOKING_UNKNOWN"
-                ? t(
-                    "Reconciling confirmation with bus operator…",
-                    "ऑपरेटर से पुष्टि मिलाई जा रही है…",
-                  )
-                : t(
-                    "Payment received! Issuing your bus ticket…",
-                    "भुगतान प्राप्त! आपका बस टिकट जारी हो रहा है…",
-                  )}
-            </strong>
-          </div>
-          <p className="muted">
+        <section className="pass-confirm trip-enter" role="status">
+          <div className="pass-ring" aria-hidden />
+          <h2>{t("Confirming your booking…", "बुकिंग की पुष्टि हो रही है…")}</h2>
+          <p>{t("We’ve received your payment", "भुगतान प्राप्त हुआ")}</p>
+          <small className="muted">
+            {trip.bookingNumber} ·{" "}
+            {live.connected
+              ? t("Live updates active", "लाइव अपडेट सक्रिय")
+              : t("Checking automatically", "स्वतः जाँच जारी है")}
+          </small>
+          <p>
             {t(
-              "No need to refresh this page. Your PNR, ticket number, and PDF download will appear here automatically the moment the operator confirms.",
-              "इस पेज को रिफ्रेश करने की आवश्यकता नहीं है। ऑपरेटर की पुष्टि होते ही आपका पीएनआर और टिकट अपने-आप दिखाई देगा।",
+              "You can return to My bookings later. Please don’t pay again.",
+              "मेरी बुकिंग में स्थिति देखें। दोबारा भुगतान न करें।",
             )}
           </p>
-          <div className="rb-live-steps">
-            <div className="rb-live-step done">
-              <CheckCircle2 size={18} aria-hidden />
-              <span>{t("Payment verified", "भुगतान सत्यापित")}</span>
-            </div>
-            <div
-              className={
-                trip.status === "BOOKING_REQUESTED" || trip.status === "BOOKING_UNKNOWN"
-                  ? "rb-live-step active"
-                  : "rb-live-step active"
-              }
-            >
-              <Clock size={18} aria-hidden />
-              <span>{t("Confirming seats", "सीट पुष्टि जारी")}</span>
-            </div>
-            <div className="rb-live-step">
-              <Ticket size={18} aria-hidden />
-              <span>{t("E-ticket issued", "ई-टिकट जारी")}</span>
-            </div>
-          </div>
+          <Link
+            className="rb-link-cta"
+            href={
+              "/help?bookingNumber=" + encodeURIComponent(trip.bookingNumber)
+            }
+          >
+            {t("Need help?", "सहायता चाहिए?")}
+          </Link>
         </section>
       )}
 
-      {/* Resume pending/failed payment CTA */}
+      {trip.status === "PAYMENT_FAILED" && (
+        <p className="notice error" role="alert">
+          {t(
+            "Payment failed. Check any debit before booking again.",
+            "भुगतान विफल हुआ। दोबारा बुक करने से पहले खाते की जाँच करें।",
+          )}
+        </p>
+      )}
+      {trip.status === "HOLD_EXPIRED" && (
+        <p className="notice">
+          {t(
+            "The seat hold expired. Check any debit before choosing new seats.",
+            "सीट होल्ड समाप्त हुआ। नई सीट चुनने से पहले भुगतान जाँचें।",
+          )}
+        </p>
+      )}
+      {trip.status === "PAYMENT_PENDING" && (
+        <p className="notice" role="status">
+          {t(
+            "Checking payment. If debited, wait for confirmation before paying again.",
+            "भुगतान जाँच जारी है। पैसे कटने पर दोबारा भुगतान न करें।",
+          )}
+        </p>
+      )}
       {canResumePayment && (
-        <section className="rb-live-confirm-banner rb-resume-banner" aria-live="polite">
+        <section
+          className="rb-live-confirm-banner rb-resume-banner"
+          aria-live="polite"
+        >
           <div>
             <strong>
-              {trip.status === "PAYMENT_FAILED"
-                ? t(
-                    "Payment did not complete",
-                    "भुगतान पूरा नहीं हुआ",
-                  )
-                : t(
-                    "Complete your payment to confirm seats",
-                    "सीटें कन्फर्म करने के लिए भुगतान पूरा करें",
-                  )}
+              {t("Resume the original order", "मूल भुगतान जारी रखें")}
             </strong>
             <p className="muted">
               {t(
-                "You can safely resume the existing Razorpay order without creating a duplicate booking.",
-                "डुप्लिकेट बुकिंग बनाए बिना आप मौजूदा भुगतान फिर शुरू कर सकते हैं।",
+                "Continue only if you haven’t already paid.",
+                "यदि आपने पहले भुगतान नहीं किया है तभी जारी रखें।",
               )}
             </p>
           </div>
           <button
             type="button"
             className="button primary pill-btn"
-            disabled={resumeBusy}
+            disabled={resumeBusy || query.isFetching}
             onClick={() => void resumePayment()}
           >
             <ShieldCheck size={16} aria-hidden />
@@ -720,7 +1001,10 @@ export function BookingDetail({ id }: { id: string }) {
       )}
 
       {trip.status === "BOOKING_FAILED" && (
-        <section className="rb-live-confirm-banner rb-failed-banner" role="alert">
+        <section
+          className="rb-live-confirm-banner rb-failed-banner"
+          role="alert"
+        >
           <strong>
             {t(
               "Booking could not be confirmed by the operator",
@@ -736,224 +1020,197 @@ export function BookingDetail({ id }: { id: string }) {
         </section>
       )}
 
-      <div className="rb-ticket-detail-grid">
-        {/* Left: RedBus Boarding-Pass Card */}
-        <article className="rb-boarding-pass">
-          <div className="rb-bp-dark">
-            <div className="rb-bp-top">
-              <span className="rb-bp-tag">
-                <Ticket size={14} aria-hidden />
-                {trip.bookingNumber}
-              </span>
-              <span className="status-pill" data-status={trip.status}>
-                {statusLabel(trip.status)}
-              </span>
-            </div>
-            <h2>
-              {trip.fromCityName} → {trip.toCityName}
-            </h2>
-            <p className="rb-bp-sub">
-              {dateLabel(trip.journeyDate)} · {trip.operatorName} (
-              {trip.busType})
-            </p>
-            <div className="rb-bp-stops">
-              <div>
-                <small>{t("Boarding", "बोर्डिंग")}</small>
-                <strong>
-                  {trip.pickupTime ? departureTime(trip.pickupTime) : "—"}
-                </strong>
-                <span>{trip.pickupLocation || trip.fromCityName}</span>
-              </div>
-              <div>
-                <small>{t("Dropping", "ड्रॉपिंग")}</small>
-                <strong>
-                  {trip.dropoffTime ? departureTime(trip.dropoffTime) : "—"}
-                </strong>
-                <span>{trip.dropoffLocation || trip.toCityName}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="rb-bp-divider" aria-hidden />
-
-          <div className="rb-bp-stub stack">
-            {(ticketNo || pnr) && (
-              <div className="rb-bp-codes">
-                {ticketNo && (
-                  <div className="rb-code-box">
-                    <small>{t("Ticket #", "टिकट नंबर")}</small>
-                    <div>
-                      <strong>{ticketNo}</strong>
-                      <button
-                        type="button"
-                        className="icon-button"
-                        onClick={() => copyValue("Ticket #", ticketNo)}
-                        aria-label="Copy ticket number"
-                      >
-                        {copiedField === "Ticket #" ? (
-                          <Check size={14} />
-                        ) : (
-                          <Copy size={14} />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                )}
-                {pnr && (
-                  <div className="rb-code-box">
-                    <small>PNR</small>
-                    <div>
-                      <strong>PNR {pnr}</strong>
-                      <button
-                        type="button"
-                        className="icon-button"
-                        onClick={() => copyValue("PNR", pnr)}
-                        aria-label="Copy PNR"
-                      >
-                        {copiedField === "PNR" ? (
-                          <Check size={14} />
-                        ) : (
-                          <Copy size={14} />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {trip.passengers && trip.passengers.length > 0 && (
-              <div className="stack">
-                <small className="muted">{t("Passengers", "यात्री")}</small>
-                {trip.passengers.map((p) => (
-                  <div key={p.seatNo} className="rb-bp-pax-row">
-                    <span>
-                      <strong>{p.name}</strong> · {p.gender}, {p.age}y
-                    </span>
-                    <span className="rb-seat-chip">Seat {p.seatNo}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="rb-fare-summary-box">
-              {Number(trip.discountAmount ?? 0) > 0 && (
-                <div className="rb-fare-line green">
-                  <span>{t("Coupon savings", "कूपन बचत")}</span>
-                  <span>-{fare(trip.discountAmount ?? 0)}</span>
-                </div>
-              )}
-              {Number(trip.walletAmount ?? 0) > 0 && (
-                <div className="rb-fare-line">
-                  <span>{t("Paid via Wallet", "वॉलेट भुगतान")}</span>
-                  <span>{fare(trip.walletAmount ?? 0)}</span>
-                </div>
-              )}
-              <div className="rb-fare-line total">
-                <strong>{t("Total fare", "कुल किराया")}</strong>
-                <strong>{fare(trip.totalFare)}</strong>
-              </div>
-            </div>
-          </div>
-        </article>
-
-        {/* Right: Actions, Refunds, Cancellation, Help */}
-        <div className="stack">
-          <section className="panel padded stack">
-            <h3>{t("Ticket actions", "टिकट कार्रवाई")}</h3>
-            <div className="rb-action-btns">
-              {trip.status === "CONFIRMED" && ticketNo && (
-                <>
-                  <button
-                    type="button"
-                    className="button primary pill-btn"
-                    onClick={downloadTicket}
-                  >
-                    <Download size={16} aria-hidden />
-                    {t("Download ticket", "टिकट डाउनलोड करें")}
-                  </button>
-                  <button
-                    type="button"
-                    className="button secondary pill-btn"
-                    disabled={emailBusy}
-                    onClick={resendEmail}
-                  >
-                    <Mail size={16} aria-hidden />
-                    {emailBusy
-                      ? t("Sending…", "भेजा जा रहा है…")
-                      : t("Email ticket", "टिकट ईमेल करें")}
-                  </button>
-                </>
-              )}
-              <Link
-                href={`/help?bookingNumber=${encodeURIComponent(trip.bookingNumber)}`}
-                className="button secondary pill-btn"
+      {trip.status === "CONFIRMED" && (!ticketNo || !pnr) && (
+        <p className="notice" role="status">
+          {t(
+            "Seats confirmed. Checking for your ticket number and PNR…",
+            "सीटें कन्फर्म हैं। टिकट नंबर और पीएनआर की जाँच जारी है…",
+          )}
+        </p>
+      )}
+      {!isConfirming && (
+        <>
+          <div
+            className="tabs"
+            role="group"
+            aria-label={t("Trip information", "यात्रा जानकारी")}
+          >
+            {[
+              ["ticket", t("Ticket details", "टिकट विवरण")],
+              ["updates", t("Updates", "अपडेट")],
+              ["boarding", t("Boarding point", "बोर्डिंग पॉइंट")],
+            ].map(([key, label]) => (
+              <button
+                type="button"
+                key={key}
+                className={view === key ? "tab active" : "tab"}
+                aria-pressed={view === key}
+                onClick={() => setView(key)}
               >
-                <Headphones size={16} aria-hidden />
-                {t("Need help?", "सहायता चाहिए?")}
-              </Link>
+                {label}
+              </button>
+            ))}
+          </div>
+          {view === "boarding" ? (
+            <Boarding trip={trip} />
+          ) : view === "updates" ? (
+            <section className="panel padded stack trip-enter">
+              <h2>{trip.operatorName}</h2>
+              <strong>{statusLabel(trip.status)}</strong>
+              {needsUpdates(trip) && (
+                <p>
+                  {t(
+                    "Checking automatically. Please don’t pay again.",
+                    "जाँच जारी है। दोबारा भुगतान न करें।",
+                  )}
+                </p>
+              )}
+              {trip.status === "CONFIRMED" && (
+                <p>
+                  {t(
+                    "Live vehicle location is unavailable for this booking.",
+                    "इस बुकिंग के लिए लाइव लोकेशन उपलब्ध नहीं है।",
+                  )}
+                </p>
+              )}
+              {trip.refunds?.map((r) => (
+                <p key={r.id}>
+                  {fare(r.amount)} · {statusLabel(r.status)}
+                </p>
+              ))}
+            </section>
+          ) : (
+            <div className="rb-ticket-detail-grid trip-enter">
+              {/* Left: RedBus Boarding-Pass Card */}
+              {pass}
+              {/* Right: Actions, Refunds, Cancellation, Help */}
+              <div className="stack">
+                <section className="panel padded stack">
+                  <h3>{t("Ticket actions", "टिकट कार्रवाई")}</h3>
+                  <div className="rb-action-btns">
+                    {!query.isError &&
+                      trip.status === "CONFIRMED" &&
+                      ticketNo &&
+                      pnr && (
+                        <>
+                          <TicketActions trip={trip}>{pass}</TicketActions>
+                          <button
+                            type="button"
+                            className="button primary pill-btn"
+                            disabled={pdfBusy}
+                            onClick={downloadTicket}
+                          >
+                            <Download size={16} aria-hidden />
+                            {t("Download ticket", "टिकट डाउनलोड करें")}
+                          </button>
+                          <button
+                            type="button"
+                            className="button secondary pill-btn"
+                            disabled={emailBusy}
+                            onClick={resendEmail}
+                          >
+                            <Mail size={16} aria-hidden />
+                            {emailBusy
+                              ? t("Sending…", "भेजा जा रहा है…")
+                              : t("Email ticket", "टिकट ईमेल करें")}
+                          </button>
+                        </>
+                      )}
+                    {!query.isError &&
+                      ["CANCELLED", "REFUNDED"].includes(trip.status) &&
+                      ticketNo &&
+                      pnr && (
+                        <button
+                          type="button"
+                          className="button secondary pill-btn"
+                          disabled={pdfBusy}
+                          onClick={downloadTicket}
+                        >
+                          <Download size={16} />
+                          {t(
+                            "Download ticket record",
+                            "टिकट रिकॉर्ड डाउनलोड करें",
+                          )}
+                        </button>
+                      )}
+                    <Link
+                      href={`/help?bookingNumber=${encodeURIComponent(trip.bookingNumber)}`}
+                      className="button secondary pill-btn"
+                    >
+                      <Headphones size={16} aria-hidden />
+                      {t("Need help?", "सहायता चाहिए?")}
+                    </Link>
+                  </div>
+                  {pdfError && (
+                    <p className="field-error" role="alert">
+                      {pdfError}
+                    </p>
+                  )}
+                </section>
+
+                {!!trip.cancellations?.length && (
+                  <section className="panel padded stack">
+                    <h3>{t("Cancellation details", "रद्दीकरण विवरण")}</h3>
+                    {trip.cancellations.map((c) => (
+                      <div key={c.id} className="rb-refund-row">
+                        <div>
+                          <strong>
+                            {t("Seats", "सीटें")}: {c.seatNos.join(", ")}
+                          </strong>
+                          <small className="muted">
+                            {t("Refund", "रिफंड")}: {fare(c.refundAmount)}
+                            {c.chargeAmt !== undefined &&
+                            Number(c.chargeAmt) > 0
+                              ? ` · ${t("Fee", "शुल्क")}: ${fare(c.chargeAmt)}`
+                              : ""}
+                          </small>
+                        </div>
+                        <span className="status-pill" data-status={c.status}>
+                          {statusLabel(c.status)}
+                        </span>
+                      </div>
+                    ))}
+                  </section>
+                )}
+
+                {!!trip.refunds?.length && (
+                  <section className="panel padded stack">
+                    <h3>{t("Refunds", "रिफंड")}</h3>
+                    {trip.refunds.map((refund) => (
+                      <div key={refund.id} className="rb-refund-row">
+                        <div>
+                          <strong>{fare(refund.amount)}</strong>
+                          <small className="muted">
+                            {refund.destination.replace(/_/g, " ")}
+                          </small>
+                        </div>
+                        <span
+                          className="status-pill"
+                          data-status={refund.status}
+                        >
+                          {statusLabel(refund.status)}
+                        </span>
+                      </div>
+                    ))}
+                  </section>
+                )}
+
+                {!query.isError && (
+                  <CancelTrip
+                    trip={trip}
+                    onDone={() => {
+                      void query.refetch();
+                      void client.invalidateQueries({
+                        queryKey: ["session", "bookings"],
+                      });
+                    }}
+                  />
+                )}
+              </div>
             </div>
-            {pdfError && (
-              <p className="field-error" role="alert">
-                {pdfError}
-              </p>
-            )}
-          </section>
-
-          {!!trip.cancellations?.length && (
-            <section className="panel padded stack">
-              <h3>{t("Cancellation details", "रद्दीकरण विवरण")}</h3>
-              {trip.cancellations.map((c) => (
-                <div key={c.id} className="rb-refund-row">
-                  <div>
-                    <strong>
-                      {t("Seats", "सीटें")}: {c.seatNos.join(", ")}
-                    </strong>
-                    <small className="muted">
-                      {t("Refund", "रिफंड")}: {fare(c.refundAmount)}
-                      {c.chargeAmt !== undefined && Number(c.chargeAmt) > 0
-                        ? ` · ${t("Fee", "शुल्क")}: ${fare(c.chargeAmt)}`
-                        : ""}
-                    </small>
-                  </div>
-                  <span className="status-pill" data-status={c.status}>
-                    {statusLabel(c.status)}
-                  </span>
-                </div>
-              ))}
-            </section>
           )}
-
-          {!!trip.refunds?.length && (
-            <section className="panel padded stack">
-              <h3>{t("Refunds", "रिफंड")}</h3>
-              {trip.refunds.map((refund) => (
-                <div key={refund.id} className="rb-refund-row">
-                  <div>
-                    <strong>{fare(refund.amount)}</strong>
-                    <small className="muted">
-                      {refund.destination.replace(/_/g, " ")}
-                    </small>
-                  </div>
-                  <span className="status-pill" data-status={refund.status}>
-                    {statusLabel(refund.status)}
-                  </span>
-                </div>
-              ))}
-            </section>
-          )}
-
-          <CancelTrip
-            trip={trip}
-            onDone={() => {
-              void query.refetch();
-              void client.invalidateQueries({
-                queryKey: ["session", "bookings"],
-              });
-            }}
-          />
-        </div>
-      </div>
+        </>
+      )}
     </div>
   );
 }

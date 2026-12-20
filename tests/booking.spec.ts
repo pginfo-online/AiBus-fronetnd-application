@@ -16,7 +16,9 @@ for (const width of [375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/");
       await expect(
-        page.getByRole("heading", { name: "Book your next bus journey" }),
+        page.getByRole("heading", {
+          name: "India’s Smartest Bus Ticket Booking Platform",
+        }),
       ).toBeVisible();
       await expect(
         page.getByRole("button", { name: "Search buses" }),
@@ -189,7 +191,9 @@ test("mobile language and theme controls persist", async ({ page }) => {
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(
-    page.getByRole("heading", { name: "अपनी अगली बस यात्रा बुक करें" }),
+    page.getByRole("heading", {
+      name: "भारत का सबसे स्मार्ट बस टिकट बुकिंग प्लेटफ़ॉर्म",
+    }),
   ).toBeVisible();
 });
 
@@ -225,4 +229,61 @@ test("live booking status transitions from PAYMENT_SUCCESS to CONFIRMED without 
   // Automatically transitions via SSE / adaptive polling — zero manual refresh or button click.
   await expect(page.getByText("LIVE-PNR")).toBeVisible({ timeout: 8000 });
   await expect(page.getByText("LIVE-T99")).toBeVisible({ timeout: 4000 });
+});
+
+test("My bookings opens boarding and the overnight ticket at phone width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/account");
+  await signIn(page);
+  await expect(
+    page.getByRole("heading", { name: "Personal information" }),
+  ).toBeVisible();
+  await page.goto("/bookings");
+  await page.getByRole("button", { name: "Refresh trips" }).click();
+  await page.getByRole("link", { name: "Boarding point" }).click();
+  await expect(page.getByRole("link", { name: "Find on map" })).toHaveAttribute(
+    "href",
+    /Main%20stand/,
+  );
+  await page
+    .getByRole("button", { name: "Ticket details", exact: true })
+    .click();
+  await expect(page.getByText("8h 00m")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Add trip to calendar" }),
+  ).toHaveAttribute("download", "aibus-trip.ics");
+  await page.getByRole("button", { name: "View ticket details" }).click();
+  await expect(page.getByRole("dialog").getByText("PNR ABC")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Share your ticket" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+});
+
+test("city search handles one letter, clearing, empty results and retry", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const from = page.getByRole("combobox", { name: "From", exact: true });
+  await from.fill("P");
+  await expect(page.getByRole("option", { name: "Pune" })).toBeVisible();
+  await page.getByRole("button", { name: "Clear From" }).click();
+  await expect(page.getByRole("option", { name: "Mumbai" })).toBeVisible();
+  await from.fill("nonexistent");
+  await expect(page.getByText("No matching cities")).toBeVisible();
+  const cities = "**/api/aibus/cities?*";
+  await page.route(cities, (r) =>
+    r.fulfill({ status: 503, json: { success: false } }),
+  );
+  await from.fill("Pun");
+  await expect(page.getByText("Cities unavailable")).toBeVisible();
+  await page.unroute(cities);
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.getByRole("option", { name: "Pune" })).toBeVisible();
 });

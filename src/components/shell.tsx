@@ -181,7 +181,7 @@ export function Shell() {
               className="icon-button"
               onClick={() => setLanguage(language === "en" ? "hi" : "en")}
               aria-label={
-                language === "en" ? "Switch to Hindi" : "Switch to English"
+                language === "en" ? "हि · Switch to Hindi" : "EN · Switch to English"
               }
             >
               <Languages size={16} aria-hidden />
@@ -203,7 +203,7 @@ export function Shell() {
               type="button"
               className="account-trigger"
               onClick={() => setDrawerOpen(true)}
-              aria-label={t("Open account menu", "खाता मेनू खोलें")}
+              aria-label={[displayName?.split(" ")[0], t("Open account menu", "खाता मेनू खोलें")].filter(Boolean).join(" · ")}
             >
               <User size={16} aria-hidden />
               <span className="account-trigger-label">

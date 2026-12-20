@@ -12,6 +12,8 @@ export const TRANSITIONAL_BOOKING_STATUSES = new Set([
 ]);
 
 export const TERMINAL_BOOKING_STATUSES = new Set([
+  "HOLD_EXPIRED",
+  "HOLD_FAILED",
   "CONFIRMED",
   "BOOKING_FAILED",
   "CANCELLED",
@@ -43,7 +45,7 @@ export function useBookingLive(
 
   const shouldListen =
     Boolean(bookingId) &&
-    (!currentStatus || TRANSITIONAL_BOOKING_STATUSES.has(currentStatus));
+    Boolean(currentStatus && TRANSITIONAL_BOOKING_STATUSES.has(currentStatus));
 
   useEffect(() => {
     if (!bookingId || !shouldListen || typeof EventSource === "undefined") {
@@ -62,12 +64,16 @@ export function useBookingLive(
     source.addEventListener("status", (evt) => {
       if (closed) return;
       try {
-        const payload = JSON.parse((evt as MessageEvent<string>).data) as LiveBookingEvent;
+        const payload = JSON.parse(
+          (evt as MessageEvent<string>).data,
+        ) as LiveBookingEvent;
+        if (payload.bookingId !== bookingId || payload.status === currentStatus)
+          return;
         setLastEvent(payload);
-        void client.invalidateQueries({ queryKey: ["session", "booking", bookingId] });
+        void client.invalidateQueries({
+          queryKey: ["session", "booking", bookingId],
+        });
         if (TERMINAL_BOOKING_STATUSES.has(payload.status)) {
-          void client.invalidateQueries({ queryKey: ["session", "bookings"] });
-          void client.invalidateQueries({ queryKey: ["session", "profile"] });
           source.close();
           setConnected(false);
         }
@@ -86,7 +92,7 @@ export function useBookingLive(
       source.close();
       setConnected(false);
     };
-  }, [bookingId, shouldListen, client]);
+  }, [bookingId, shouldListen, currentStatus, client]);
 
   return { connected: shouldListen && connected, lastEvent };
 }

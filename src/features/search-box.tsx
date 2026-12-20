@@ -76,28 +76,25 @@ function useCities(term: string, enabled: boolean) {
     const id = setTimeout(() => setDebounced(trimmed), 160);
     return () => clearTimeout(id);
   }, [trimmed]);
+  const waiting = trimmed !== "" && debounced !== trimmed;
   const query = useQuery({
-    queryKey: [
-      "cities",
-      trimmed.length >= 2 ? debounced : trimmed.length === 0 ? "" : null,
-    ],
-    enabled:
-      enabled &&
-      (trimmed.length === 0 || (trimmed.length >= 2 && debounced === trimmed)),
+    queryKey: ["cities", trimmed],
+    enabled: enabled && !waiting,
+    staleTime: 60_000,
+    retry: 1,
     queryFn: ({ signal }) =>
       api("cities", z.array(city), {
         signal,
-        query:
-          debounced.length >= 2
-            ? { q: debounced, limit: 12 }
-            : { popular: "true", limit: 12 },
+        query: trimmed
+          ? { q: trimmed, limit: 12 }
+          : { popular: "true", limit: 12 },
       }),
   });
-  const stale =
-    trimmed.length > 0 && (trimmed.length < 2 || debounced !== trimmed);
   return {
-    items: stale ? [] : (query.data ?? []),
-    isFetching: query.isFetching || stale,
+    items: query.data ?? [],
+    isFetching: query.isFetching || waiting,
+    error: query.isError,
+    refresh: query.refetch,
   };
 }
 
@@ -130,15 +127,32 @@ function CityField({
   const [recent, setRecent] = useState<City[]>([]);
   const root = useRef<HTMLDivElement>(null);
   const query = useCities(value, open);
-  const items = query.items;
-  const show =
-    open && (value.trim().length > 0 || items.length > 0 || recent.length > 0 || query.isFetching);
+  const show = open;
   const showRecent = open && value.trim().length === 0 && recent.length > 0;
+  const items = query.items.filter(
+    (item, index, all) =>
+      all.findIndex((c) => c.providerCityId === item.providerCityId) ===
+        index &&
+      (!showRecent ||
+        !recent.some((c) => c.providerCityId === item.providerCityId)),
+  );
   const combinedCount = (showRecent ? recent.length : 0) + items.length;
   const activeOption =
     active < (showRecent ? recent.length : 0)
       ? recent[active]
       : items[active - (showRecent ? recent.length : 0)];
+
+  const activeId =
+    show && activeOption
+      ? listId +
+        "-" +
+        (showRecent && active < recent.length ? "recent-" : "") +
+        activeOption.providerCityId
+      : undefined;
+  useEffect(() => {
+    if (activeId)
+      document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeId]);
 
   useEffect(() => {
     const away = (event: MouseEvent) => {
@@ -152,6 +166,7 @@ function CityField({
   }, [onFocusChange]);
 
   function openMenu() {
+    setActive(0);
     setRecent(readRecentCities());
     setOpen(true);
     onFocusChange?.(true);
@@ -173,7 +188,16 @@ function CityField({
     .join(" ");
 
   return (
-    <div ref={root} className="rb-field-wrap">
+    <div
+      ref={root}
+      className="rb-field-wrap"
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) {
+          setOpen(false);
+          onFocusChange?.(false);
+        }
+      }}
+    >
       <div className={boxClass}>
         <span className="rb-field-icon" aria-hidden>
           {icon === "from" ? <BusFront size={19} /> : <MapPin size={19} />}
@@ -188,12 +212,9 @@ function CityField({
             role="combobox"
             aria-autocomplete="list"
             aria-expanded={show}
-            aria-controls={listId}
-            aria-activedescendant={
-              show && activeOption
-                ? `${listId}-${activeOption.providerCityId}`
-                : undefined
-            }
+            aria-controls={show ? listId : undefined}
+            aria-activedescendant={activeId}
+            maxLength={80}
             aria-invalid={Boolean(error)}
             value={value}
             autoComplete="off"
@@ -203,6 +224,9 @@ function CityField({
                 : t("Enter destination city", "गंतव्य शहर चुनें")
             }
             onFocus={openMenu}
+            onClick={() => {
+              if (!open) openMenu();
+            }}
             onChange={(event) => {
               onPick(null, event.target.value, false);
               setOpen(true);
@@ -219,7 +243,8 @@ function CityField({
                 onFocusChange?.(false);
                 return;
               }
-              if (!combinedCount) return;
+              if (!show || !combinedCount || event.nativeEvent.isComposing)
+                return;
               if (event.key === "ArrowDown") {
                 event.preventDefault();
                 setActive((i) => (i + 1) % combinedCount);
@@ -230,7 +255,8 @@ function CityField({
               }
               if (event.key === "Enter" && show) {
                 event.preventDefault();
-                const picked = activeOption ?? (showRecent ? recent[0] : items[0]);
+                const picked =
+                  activeOption ?? (showRecent ? recent[0] : items[0]);
                 if (picked) choose(picked);
               }
             }}
@@ -241,8 +267,8 @@ function CityField({
             type="button"
             className="rb-clear-btn"
             aria-label={t(`Clear ${label}`, `${label} साफ़ करें`)}
-            onMouseDown={(e) => {
-              e.preventDefault();
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
               onPick(null, "", false);
               setActive(0);
             }}
@@ -262,6 +288,7 @@ function CityField({
         <ul
           id={listId}
           role="listbox"
+          aria-busy={query.isFetching}
           className="suggestions rb-city-popover"
           aria-label={label}
         >
@@ -276,7 +303,9 @@ function CityField({
                   id={`${listId}-recent-${item.providerCityId}`}
                   role="option"
                   aria-selected={idx === active}
-                  className={idx === active ? "suggestion active" : "suggestion"}
+                  className={
+                    idx === active ? "suggestion active" : "suggestion"
+                  }
                   onMouseDown={(event) => {
                     event.preventDefault();
                     choose(item);
@@ -305,11 +334,26 @@ function CityField({
               {t("Searching cities…", "शहर खोजे जा रहे हैं…")}
             </li>
           )}
-          {!query.isFetching && !items.length && (
-            <li className="suggestion-note">
-              {t("No matching cities", "कोई शहर नहीं मिला")}
+          {query.error && !query.isFetching && (
+            <li className="suggestion-note" role="presentation">
+              {t("Cities unavailable", "शहर उपलब्ध नहीं हैं")}{" "}
+              <button
+                type="button"
+                className="rb-link-cta"
+                onClick={() => void query.refresh()}
+              >
+                {t("Retry", "फिर कोशिश करें")}
+              </button>
             </li>
           )}
+          {!query.error &&
+            !query.isFetching &&
+            !items.length &&
+            !showRecent && (
+              <li className="suggestion-note">
+                {t("No matching cities", "कोई शहर नहीं मिला")}
+              </li>
+            )}
           {items.map((item, i) => {
             const optionIdx = (showRecent ? recent.length : 0) + i;
             return (
@@ -356,13 +400,19 @@ function CalendarPopover({
   onClose: () => void;
 }) {
   const t = useText();
-  const initialDate = value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : minDate;
-  const [viewYear, setViewYear] = useState(() => Number(initialDate.slice(0, 4)));
-  const [viewMonth, setViewMonth] = useState(() => Number(initialDate.slice(5, 7)) - 1);
+  const initialDate =
+    value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : minDate;
+  const [viewYear, setViewYear] = useState(() =>
+    Number(initialDate.slice(0, 4)),
+  );
+  const [viewMonth, setViewMonth] = useState(
+    () => Number(initialDate.slice(5, 7)) - 1,
+  );
 
   const minYear = Number(minDate.slice(0, 4));
   const minMonth = Number(minDate.slice(5, 7)) - 1;
-  const canGoPrev = viewYear > minYear || (viewYear === minYear && viewMonth > minMonth);
+  const canGoPrev =
+    viewYear > minYear || (viewYear === minYear && viewMonth > minMonth);
 
   const monthLabel = useMemo(
     () =>
@@ -376,7 +426,9 @@ function CalendarPopover({
 
   const cells = useMemo(() => {
     const first = new Date(Date.UTC(viewYear, viewMonth, 1));
-    const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
+    const daysInMonth = new Date(
+      Date.UTC(viewYear, viewMonth + 1, 0),
+    ).getUTCDate();
     // Monday-start index: Mon=0 .. Sun=6
     const startOffset = (first.getUTCDay() + 6) % 7;
     const list: Array<{ date: string; day: number } | null> = [];
@@ -656,7 +708,11 @@ export function SearchBox({
             className={[
               "rb-input-box rb-date-box",
               errors.journeyDate ? "invalid" : "",
-              calendarOpen ? "focused" : activeField !== null && activeField !== "date" ? "dimmed" : "",
+              calendarOpen
+                ? "focused"
+                : activeField !== null && activeField !== "date"
+                  ? "dimmed"
+                  : "",
             ]
               .filter(Boolean)
               .join(" ")}

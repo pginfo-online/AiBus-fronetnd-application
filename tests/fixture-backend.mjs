@@ -53,6 +53,8 @@ const sourceBooking = {
   fromCityName: "Pune",
   toCityName: "Mumbai",
   journeyDate: sampleDate,
+  pickupTime: "2030-01-01 23:20:00", dropoffTime: "2030-01-02 07:20:00",
+  pickupLocation: "Main stand", dropoffLocation: "Bus stand",
   operatorName: bus.CompanyName,
   busType: bus.BusTypeName,
   totalFare: "499.50",
@@ -240,7 +242,7 @@ createServer(async (req, res) => {
   if (path === "/bookings/my-bookings")
     return reply({
       items:
-        url.searchParams.get("filter") === "UPCOMING" ? [sourceBooking] : [],
+        [null, "UPCOMING"].includes(url.searchParams.get("filter")) ? [sourceBooking] : [],
       nextCursor: null,
     });
   const liveBookingId = "22222222-3333-4444-8555-666666666666";

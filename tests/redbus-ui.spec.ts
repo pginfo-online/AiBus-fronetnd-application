@@ -52,8 +52,8 @@ test("SRP search bar docks into navbar on scroll down, restores on scroll up, an
   );
 
   await expect(page.getByText("1 bus found")).toBeVisible();
-  await expect(page.locator(".rb-guarantees-strip")).toBeVisible();
-  await expect(page.locator(".rb-board-strip")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Cancellation policy" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Boarding & Dropping/ })).toBeVisible();
 
   // Initially not docked
   await expect(page.locator(".rb-srp-search-holder")).not.toHaveClass(

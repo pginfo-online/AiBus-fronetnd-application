@@ -6094,3 +6094,95 @@ textarea:focus {
     max-width: 82%;
   }
 }
+
+/* Post-payment journey and boarding pass */
+.trip-gallery {
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(min(100%, 400px),1fr));
+  align-items:start;
+  gap:20px;
+}
+.trip-gallery .center-row {grid-column:1/-1}
+.trip-shell {border-radius:18px; min-width:0; overflow-wrap:anywhere}
+.trip-gallery .trip-shell {box-shadow:var(--shadow)}
+.trip-sky {
+  display:flex; align-items:flex-start; justify-content:space-between;
+  gap:10px; padding:20px; min-height:145px;
+  border-radius:18px 18px 0 0; color:white;
+  background:#393673 url('/journey-night.svg') right bottom / cover;
+}
+.trip-sky strong {display:block; font-size:2rem; font-weight:500; line-height:1.2}
+.trip-sky a {display:inline-flex; align-items:center; gap:6px; font-weight:700; font-size:.84rem;
+  padding:12px; border-radius:40px; background:white; color:#181821}
+.trip-sky + .rb-trip-row-card {border-radius:0 0 18px 18px}
+.trip-shell .rb-trip-row-left {min-width:0}
+.trip-shell .rb-trip-row-right {flex-shrink:0}
+.trip-shell small svg {display:inline;vertical-align:middle}
+.rb-bp-dark {background:linear-gradient(110deg,#173873,#472253 50%,#870039);gap:15px}
+.pass-stop,.pass-duration,.pass-confirm {display:flex;align-items:center;gap:12px}
+.pass-stop {justify-content:space-between}
+.pass-stop strong {display:block;font-size:1.26rem}
+.pass-stop span {font-size:.9rem;color:#f2ebff}
+.pass-stop div:last-child {text-align:right;flex-shrink:0}
+.pass-duration {font-size:.88rem}
+.pass-duration::before,.pass-duration::after {
+  content:""; height:1px; background:#ffffff47; flex:1
+}
+.rb-boarding-pass {overflow-wrap:anywhere}
+.rb-bp-divider::before,.rb-bp-divider::after {content:"";position:absolute;background:var(--bg);width:26px;height:26px;border-radius:50%;top:-13px}
+.rb-bp-divider::before {left:-13px}
+.rb-bp-divider::after {right:-13px}
+.confirm-dialog {max-height:90dvh;overflow-y:auto;overscroll-behavior:contain}
+.ticket-dialog {width:min(530px,calc(100vw - 20px));padding:14px}
+.ticket-dialog .rb-bp-codes {grid-template-columns:1fr}
+.pass-confirm {min-height:55vh;justify-content:center;flex-direction:column;text-align:center}
+.pass-ring {width:148px;aspect-ratio:1;border-radius:50%;border:10px solid var(--blush);
+  border-top-color:var(--brand);margin-bottom:24px;animation:pass-rotate 1s infinite linear}
+.pass-placeholder {max-width:620px;margin:auto}
+.pass-placeholder .skeleton:nth-child(2) {background:var(--blush);height:170px}
+@keyframes pass-rotate {to {transform:rotate(360deg)}}
+@keyframes trip-in {from {opacity:0;transform:translateY(10px)} to {opacity:1;transform:none}}
+@media(prefers-reduced-motion:no-preference) {
+  .trip-enter,.rb-city-popover {animation:trip-in 240ms cubic-bezier(.2,.7,.2,1)}
+}
+@media(prefers-reduced-motion:reduce) {
+  .pass-ring,.confirm-dialog,.dialog-overlay {animation:none}
+}
+@media(max-width:560px){
+  .trip-shell .rb-trip-row-icon {display:none}
+  .trip-shell .rb-trip-row-card {flex-wrap:wrap; gap:10px}
+  .trip-shell .rb-trip-row-right {display:flex;width:100%;justify-content:space-between;border-top:1px solid var(--border);padding-top:12px}
+  .trip-sky {padding:14px;min-height:123px}
+  .trip-sky a {font-size:.77rem}
+  .pass-stop strong {font-size:1.1rem}
+}
+
+/* Constrain carousel tracks to their grid column, including before hydration. */
+.ab-home-stack,.ab-section {grid-template-columns:minmax(0,1fr)}
+.ab-carousel-wrap,.ab-reveal {min-width:0; max-width:100%}
+@media (max-width: 1360px) {
+  .topbar .ab-trust-badge {display:none}
+}
+.desktop-nav a[aria-current="page"],.desktop-nav a:hover {color:var(--brand-ink)}
+.trips-page {padding-block:clamp(18px,3vw,38px) 48px;min-height:65vh;align-content:start}
+.trips-page .rb-page-head {align-items:center}
+.trips-page .rb-page-head > div {flex:1 1 48%;min-width:0;overflow-wrap:anywhere}
+.trips-page .rb-page-head h1 {font-size:clamp(1.35rem,2.5vw,1.9rem);font-weight:750;line-height:1.2}
+.trips-page h3,.ticket-dialog h2 {font-size:1.12rem;font-weight:700}
+.trips-page .rb-page-head p {font-size:.9rem}
+@media(max-width:600px){
+  .trips-page .rb-page-head p {display:none}
+  .trips-page .rb-page-head > a {width:100%}
+  .trips-page .tabs {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+  .trips-page .tab {white-space:nowrap;flex:none;padding-inline:12px}
+}
+
+@media(min-width:900px) {
+  .trip-gallery:has(.trip-shell:only-child) {grid-template-columns:minmax(0,1fr)}
+  .trip-gallery .trip-shell:only-child {
+    display:grid;grid-template-columns:minmax(340px,36%) minmax(0,1fr);
+    overflow:hidden;
+  }
+  .trip-gallery .trip-shell:only-child .trip-sky {border-radius:0}
+  .trip-gallery .trip-shell:only-child .rb-trip-row-card {border-radius:0 18px 18px 0}
+}

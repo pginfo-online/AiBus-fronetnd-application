@@ -6,17 +6,14 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
   Armchair,
-  BadgePercent,
   BedDouble,
   BusFront,
   ChevronLeft,
-  ChevronRight,
   Clock,
   Filter,
   MapPin,
   Navigation,
   RotateCcw,
-  Shield,
   ShieldCheck,
   SlidersHorizontal,
   Snowflake,
@@ -40,7 +37,6 @@ import {
   fare,
   formatDuration,
   journeyQuery,
-  shiftDate,
   shortDateLabel,
   sortOptions,
   timeBucket,
@@ -627,15 +623,6 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
     applyUrlFilters({ sortBy: filters.sortBy });
   }
 
-  function jumpDay(delta: number) {
-    if (!trip) return;
-    const nextDate = shiftDate(trip.journeyDate, delta);
-    if (nextDate < today) return;
-    const updated = new URLSearchParams(params);
-    updated.set("journeyDate", nextDate);
-    router.push(`${pathname}?${updated}`);
-  }
-
   if (!trip) {
     return (
       <div className="wrap section stack">
@@ -653,7 +640,6 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
   }
 
   const j = trip;
-  const canGoPrev = j.journeyDate > today;
   const activeClientFilterCount =
     clientFilters.depBuckets.length +
     clientFilters.arrBuckets.length +
@@ -700,70 +686,7 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
             </div>
           </div>
 
-          {/* <div className="rb-srp-date-nav">
-            <button
-              type="button"
-              className="rb-day-btn"
-              disabled={!canGoPrev}
-              onClick={() => jumpDay(-1)}
-              aria-label={t("Previous day", "पिछला दिन")}
-            >
-              <ChevronLeft size={15} aria-hidden />
-              <span>{t("Prev", "पिछला")}</span>
-            </button>
-            <span className="rb-day-current">
-              {shortDateLabel(j.journeyDate)}
-            </span>
-            <button
-              type="button"
-              className="rb-day-btn"
-              onClick={() => jumpDay(1)}
-              aria-label={t("Next day", "अगला दिन")}
-            >
-              <span>{t("Next", "अगला")}</span>
-              <ChevronRight size={15} aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="button secondary pill-btn rb-modify-btn"
-              onClick={() => setModifyOpen((v) => !v)}
-            >
-              {modifyOpen ? t("Close", "बंद करें") : t("Modify", "बदलें")}
-            </button>
-          </div> */}
         </div>
-
-        {/* RedBus Guarantees Strip */}
-        {/* <div className="wrap rb-guarantees-strip" aria-label={t("AiBus guarantees", "AiBus गारंटी")}>
-          <div className="rb-guarantee-pill">
-            <BadgePercent size={16} aria-hidden />
-            <div>
-              <strong>{t("Lowest price", "सबसे कम किराया")}</strong>
-              <small>{t("Best deals on every seat", "हर सीट पर बेहतरीन डील")}</small>
-            </div>
-          </div>
-          <div className="rb-guarantee-pill">
-            <Star size={16} aria-hidden />
-            <div>
-              <strong>{t("Verified operators", "सत्यापित ऑपरेटर")}</strong>
-              <small>{t("Trusted coach partners", "विश्वसनीय बस पार्टनर")}</small>
-            </div>
-          </div>
-          <div className="rb-guarantee-pill">
-            <Navigation size={16} aria-hidden />
-            <div>
-              <strong>{t("Live Bus Tracking", "लाइव बस ट्रैकिंग")}</strong>
-              <small>{t("Track bus & boarding points", "बस और स्टॉप ट्रैक करें")}</small>
-            </div>
-          </div>
-          <div className="rb-guarantee-pill">
-            <Shield size={16} aria-hidden />
-            <div>
-              <strong>{t("Women-Safe Travel", "महिला-सुरक्षित यात्रा")}</strong>
-              <small>{t("Dedicated seat filters", "विशेष महिला सीट फ़िल्टर")}</small>
-            </div>
-          </div>
-        </div> */}
 
         {/* Inline Hero Search Bar (smoothly docks into top navbar on scroll down) */}
         <div

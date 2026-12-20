@@ -297,27 +297,39 @@ export default function SeatDialog({
     ) {
       return;
     }
-    let stopped = false;
-    const timer = setInterval(async () => {
-      try {
-        const latest = await api("bookings/" + order.booking.id, bookingContract, {
-          session: true,
-        });
-        if (stopped) return;
-        if (
-          ["PAYMENT_SUCCESS", "BOOKING_REQUESTED", "CONFIRMED"].includes(latest.status)
-        ) {
-          await client.invalidateQueries({ queryKey: ["session"] });
-          setPayment("check");
-          router.push("/bookings/" + order.booking.id + "?live=1");
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: ReturnType<typeof setTimeout>;
+    let attempts = 0;
+    async function check(id: string) {
+      if (!document.hidden) {
+        try {
+          const latest = await api("bookings/" + id, bookingContract, {
+            session: true, signal,
+          });
+          if (signal.aborted) return;
+          if (latest.status === "HOLD_EXPIRED") {
+            setPayment("expired");
+            return;
+          }
+          if (["PAYMENT_SUCCESS", "BOOKING_REQUESTED", "BOOKING_UNKNOWN",
+              "BOOKING_FAILED", "REFUND_PENDING", "REFUNDED", "CONFIRMED"].includes(latest.status)) {
+            void client.invalidateQueries({ queryKey: ["session"] });
+            setPayment("check");
+            router.push("/bookings/" + id + "?live=1");
+            return;
+          }
+        } catch {
+          // Transient network errors leave the manual verification action available.
         }
-      } catch {
-        // Ignore transient polling errors; manual retry stays available.
+        attempts++;
       }
-    }, 3000);
+      if (!signal.aborted) timer = setTimeout(() => void check(id), attempts < 5 ? 3000 : 15000);
+    }
+    timer = setTimeout(() => void check(order.booking.id), 3000);
     return () => {
-      stopped = true;
-      clearInterval(timer);
+      controller.abort();
+      clearTimeout(timer);
     };
   }, [order, payment, client, router]);
 
@@ -345,10 +357,12 @@ export default function SeatDialog({
     setError(undefined);
     try {
       const result = await verifyReceipt(current, receipt);
-      await client.invalidateQueries({ queryKey: ["session"] });
-      setPayment("check");
+      void client.invalidateQueries({ queryKey: ["session"] });
       if (result.status !== "FAILED") {
+        setPayment("check");
         router.push("/bookings/" + current.booking.id + "?live=1");
+      } else {
+        setPayment("failed");
       }
     } catch (err) {
       setError(err);
@@ -358,7 +372,7 @@ export default function SeatDialog({
 
   async function launch(current: Order) {
     if (!current.paymentIntent) {
-      await client.invalidateQueries({ queryKey: ["session"] });
+      void client.invalidateQueries({ queryKey: ["session"] });
       setPayment("check");
       router.push("/bookings/" + current.booking.id + "?live=1");
       return;
@@ -376,26 +390,9 @@ export default function SeatDialog({
       );
       await openCheckout(
         current.paymentIntent,
-        async (receipt) => {
+        (receipt) => {
           setLastReceipt(receipt);
-          setPayment("verifying");
-          setError(undefined);
-          try {
-            const result = await verifyReceipt(current, receipt);
-            await client.invalidateQueries({ queryKey: ["session"] });
-            setPayment("check");
-            // Immediately navigate to the live booking status & boarding pass page
-            // so the user watches real-time operator confirmation with zero manual refresh.
-            if (result.status !== "FAILED") {
-              router.push("/bookings/" + current.booking.id + "?live=1");
-            } else {
-              setPayment("failed");
-              setPaymentFailureReason("Payment could not be captured. You can retry before the hold expires.");
-            }
-          } catch (error) {
-            setError(error);
-            setPayment("verify_failed");
-          }
+          void retryVerification(current, receipt);
         },
         () =>
           setPayment((state) => (state === "gateway" ? "dismissed" : state)),
@@ -1066,8 +1063,8 @@ export default function SeatDialog({
                           <p className="field-error" role="alert">
                             {paymentFailureReason ||
                               t(
-                                "Payment failed. No money was captured.",
-                                "भुगतान विफल हुआ। कोई राशि नहीं काटी गई।",
+                                "Payment failed. If debited, check the original order before retrying.",
+                                "भुगतान विफल हुआ। दोबारा भुगतान से पहले स्थिति जाँचें।",
                               )}
                           </p>
                           <button
@@ -1100,8 +1097,8 @@ export default function SeatDialog({
                                 "आपकी बुकिंग कन्फर्म हो गई है और टिकट जारी कर दिया गया है!",
                               )
                             : t(
-                                "Payment received! Confirming with operator and opening your live booking status…",
-                                "भुगतान प्राप्त! लाइव बुकिंग स्थिति खुल रही है…",
+                                "Opening your live booking status…",
+                                "लाइव बुकिंग स्थिति खुल रही है…",
                               )}
                         </p>
                       )}
