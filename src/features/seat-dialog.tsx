@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Armchair,
+  ArrowLeft,
+  ArrowRight,
   Check,
   CheckCircle2,
   Clock,
@@ -1184,6 +1186,17 @@ export default function SeatDialog({
 
           {selected.length > 0 && !order && (
             <div className="checkout-footer">
+              {step > 0 && (
+                <button
+                  type="button"
+                  className="button secondary pill-btn rb-footer-back"
+                  disabled={busy || uncertain}
+                  onClick={() => move(step === 2 ? 1 : 0)}
+                >
+                  <ArrowLeft size={15} aria-hidden />
+                  <span>{t("Back", "वापस")}</span>
+                </button>
+              )}
               <div aria-live="polite" className="rb-footer-fare">
                 <small>
                   {selected.length}{" "}
@@ -1194,40 +1207,32 @@ export default function SeatDialog({
                 </small>
                 <strong>{fare(payableFooter)}</strong>
               </div>
-              <div className="rb-footer-btns">
-                {step > 0 && (
-                  <button
-                    type="button"
-                    className="button secondary pill-btn"
-                    disabled={busy || uncertain}
-                    onClick={() => move(step === 2 ? 1 : 0)}
-                  >
-                    {t("Back", "वापस")}
-                  </button>
-                )}
-                {step < 2 && (
-                  <button
-                    type="button"
-                    className="button primary pill-btn"
-                    disabled={step === 1 && (!pickup || !dropoff)}
-                    onClick={() => move(step === 0 ? 1 : 2)}
-                  >
-                    {t("Continue", "आगे बढ़ें")}
-                  </button>
-                )}
-                {step === 2 && session.data && (
-                  <button
-                    form="checkout-form"
-                    type="submit"
-                    className="button primary pill-btn"
-                    disabled={busy || uncertain}
-                  >
+              {step < 2 && (
+                <button
+                  type="button"
+                  className="button primary pill-btn rb-footer-next"
+                  disabled={step === 1 && (!pickup || !dropoff)}
+                  onClick={() => move(step === 0 ? 1 : 2)}
+                >
+                  <span>{t("Continue", "आगे बढ़ें")}</span>
+                  <ArrowRight size={15} aria-hidden />
+                </button>
+              )}
+              {step === 2 && session.data && (
+                <button
+                  form="checkout-form"
+                  type="submit"
+                  className="button primary pill-btn rb-footer-next"
+                  disabled={busy || uncertain}
+                >
+                  <span>
                     {payableFooter === 0
                       ? t("Complete booking", "बुकिंग पूरी करें")
                       : t("Continue to payment", "भुगतान के लिए आगे बढ़ें")}
-                  </button>
-                )}
-              </div>
+                  </span>
+                  <ArrowRight size={15} aria-hidden />
+                </button>
+              )}
             </div>
           )}
         </Dialog.Content>

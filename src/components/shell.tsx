@@ -14,6 +14,7 @@ import {
   Home,
   Languages,
   LogOut,
+  Menu,
   Moon,
   Percent,
   Search,
@@ -39,6 +40,7 @@ export function Shell() {
   const { language, dark, womenOnly, setLanguage, setDark, setWomenOnly } =
     usePreferences();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [navSidebarOpen, setNavSidebarOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const profile = useProfile();
   const { docked: srpDocked, journey: srpJourney, today: srpToday, onOpenMobileModify } =
@@ -63,11 +65,71 @@ export function Shell() {
     { href: "/help", label: t("Help", "सहायता"), Icon: CircleHelp },
   ];
 
-  const mobileItems = [
-    { href: "/", label: t("Home", "होम"), Icon: Home },
-    { href: "/bookings", label: t("Bookings", "बुकिंग"), Icon: Ticket },
-    { href: "/help", label: t("Help", "सहायता"), Icon: CircleHelp },
-    { href: "/account", label: t("Account", "खाता"), Icon: User },
+  const bottomNavItems = [
+    {
+      href: "/",
+      label: t("Bus tickets", "बस टिकट"),
+      Icon: BusFront,
+      match: path === "/" || path.startsWith("/search"),
+    },
+    {
+      href: "/bookings",
+      label: t("Bookings", "बुकिंग"),
+      Icon: Ticket,
+      match: active("/bookings"),
+    },
+    {
+      href: "/account",
+      label: t("Account", "खाता"),
+      Icon: User,
+      match: active("/account"),
+    },
+  ];
+
+  const sidebarItems = [
+    { href: "/", label: t("Home", "होम"), Icon: Home, match: path === "/" },
+    {
+      href: "/search",
+      label: t("Bus tickets", "बस टिकट"),
+      Icon: BusFront,
+      match: path.startsWith("/search"),
+    },
+    {
+      href: "/offers",
+      label: t("Offers", "ऑफ़र"),
+      Icon: Percent,
+      match: active("/offers"),
+    },
+    {
+      href: "/manage",
+      label: t("Track / Print / Cancel", "टिकट ट्रैक / प्रिंट / रद्द"),
+      Icon: Search,
+      match: active("/manage"),
+    },
+    {
+      href: "/cancellation-policy",
+      label: t("Cancellation Policy", "रद्दीकरण नीति"),
+      Icon: FileText,
+      match: active("/cancellation-policy"),
+    },
+    {
+      href: "/bookings",
+      label: t("Bookings", "बुकिंग"),
+      Icon: Ticket,
+      match: active("/bookings"),
+    },
+    {
+      href: "/help",
+      label: t("Help", "सहायता"),
+      Icon: CircleHelp,
+      match: active("/help"),
+    },
+    {
+      href: "/account",
+      label: t("Account", "खाता"),
+      Icon: User,
+      match: active("/account"),
+    },
   ];
 
   async function signOut() {
@@ -224,18 +286,192 @@ export function Shell() {
         )}
       </header>
 
-      <nav className="mobile-nav" aria-label="Primary">
-        {mobileItems.map(({ href, label, Icon }) => (
-          <Link
-            key={href}
-            href={href}
-            aria-current={active(href) ? "page" : undefined}
+      {/* Bottom Responsive Navbar with Bottom-Left Floating Menu Button + 3 Nav Links */}
+      <div className="rb-bottom-bar">
+        <button
+          type="button"
+          className="rb-fab-menu"
+          onClick={() => setNavSidebarOpen(true)}
+          aria-label={t("Open navigation menu", "नेविगेशन मेनू खोलें")}
+          aria-expanded={navSidebarOpen}
+          aria-controls="mobile-nav-sidebar"
+        >
+          <Menu size={19} aria-hidden />
+          <span>{t("Menu", "मेनू")}</span>
+        </button>
+
+        <nav className="mobile-nav" aria-label="Primary">
+          {bottomNavItems.map(({ href, label, Icon, match }) => (
+            <Link
+              key={href}
+              href={href}
+              aria-current={match ? "page" : undefined}
+            >
+              <Icon size={19} aria-hidden />
+              <span>{label}</span>
+            </Link>
+          ))}
+        </nav>
+      </div>
+
+      {/* Left Navigation Sidebar for Small & Medium Devices */}
+      <Dialog.Root open={navSidebarOpen} onOpenChange={setNavSidebarOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="rb-drawer-backdrop" />
+          <Dialog.Content
+            id="mobile-nav-sidebar"
+            className="rb-nav-sidebar"
+            aria-label={t("Navigation menu", "नेविगेशन मेनू")}
+            aria-describedby={undefined}
           >
-            <Icon size={19} aria-hidden />
-            <span>{label}</span>
-          </Link>
-        ))}
-      </nav>
+            <div className="rb-drawer-head">
+              <div className="rb-sidebar-brand">
+                <Image
+                  src="/logo-mark.png"
+                  alt="AiBus"
+                  width={32}
+                  height={32}
+                  className="brand-logo-img"
+                />
+                <Dialog.Title>{t("Menu", "मेनू")}</Dialog.Title>
+              </div>
+              <Dialog.Close
+                className="icon-button"
+                aria-label={t("Close menu", "मेनू बंद करें")}
+              >
+                <X size={18} aria-hidden />
+              </Dialog.Close>
+            </div>
+
+            <div className="rb-drawer-body rb-nav-sidebar-body">
+              {!user ? (
+                <div className="rb-drawer-guest">
+                  <p>
+                    {t(
+                      "Log in to manage your bookings, wallet cash, and saved travellers.",
+                      "अपनी बुकिंग, वॉलेट और यात्रियों को प्रबंधित करने के लिए लॉग इन करें।",
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    className="button primary pill-btn full-width"
+                    onClick={() => {
+                      setNavSidebarOpen(false);
+                      setLoginOpen(true);
+                    }}
+                  >
+                    {t("Log in", "लॉग इन करें")}
+                  </button>
+                </div>
+              ) : (
+                <Link
+                  href="/account"
+                  onClick={() => setNavSidebarOpen(false)}
+                  className="rb-drawer-user rb-sidebar-user-link"
+                >
+                  <div className="rb-drawer-avatar" aria-hidden>
+                    {(displayName || "T")[0].toUpperCase()}
+                  </div>
+                  <div>
+                    <strong>{displayName}</strong>
+                    <small className="muted">
+                      {user.phone ? `+91 ${user.phone}` : user.contactEmail}
+                    </small>
+                  </div>
+                </Link>
+              )}
+
+              <nav
+                className="rb-sidebar-nav-list"
+                aria-label={t("Primary", "मुख्य नेविगेशन")}
+              >
+                {sidebarItems.map(({ href, label, Icon, match }) => (
+                  <Link
+                    key={label}
+                    href={href}
+                    aria-current={match ? "page" : undefined}
+                    className={
+                      match ? "rb-sidebar-link active" : "rb-sidebar-link"
+                    }
+                    onClick={() => setNavSidebarOpen(false)}
+                  >
+                    <Icon size={18} aria-hidden />
+                    <span>{label}</span>
+                    <ChevronRight size={16} aria-hidden />
+                  </Link>
+                ))}
+              </nav>
+
+              <div className="rb-sidebar-prefs">
+                <div
+                  className="rb-lang-pills"
+                  role="group"
+                  aria-label={t("Language", "भाषा")}
+                >
+                  <button
+                    type="button"
+                    className={
+                      language === "en" ? "rb-lang-pill active" : "rb-lang-pill"
+                    }
+                    onClick={() => setLanguage("en")}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      language === "hi" ? "rb-lang-pill active" : "rb-lang-pill"
+                    }
+                    onClick={() => setLanguage("hi")}
+                  >
+                    हिंदी
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  className="rb-drawer-row"
+                  onClick={() => setDark(!dark)}
+                >
+                  {dark ? (
+                    <Sun size={17} aria-hidden />
+                  ) : (
+                    <Moon size={17} aria-hidden />
+                  )}
+                  <span>
+                    {dark
+                      ? t("Switch to light mode", "लाइट मोड")
+                      : t("Switch to dark mode", "डार्क मोड")}
+                  </span>
+                </button>
+
+                <label className="rb-drawer-toggle">
+                  <span>{t("Booking for women", "महिलाओं के लिए बुकिंग")}</span>
+                  <input
+                    type="checkbox"
+                    checked={womenOnly}
+                    onChange={(e) => setWomenOnly(e.target.checked)}
+                  />
+                </label>
+
+                {user && (
+                  <button
+                    type="button"
+                    className="rb-drawer-row danger-row"
+                    onClick={() => {
+                      setNavSidebarOpen(false);
+                      void signOut();
+                    }}
+                  >
+                    <LogOut size={17} aria-hidden />
+                    <span>{t("Logout", "लॉग आउट")}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       {/* RedBus Slide-Over Account Drawer */}
       <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>

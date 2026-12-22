@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "@/src/api/client";
 import {
-  gender,
   passenger,
   profile,
   supportTicket,
@@ -228,7 +227,7 @@ function ProfileEditor({ account }: { account: z.infer<typeof profile> }) {
 const passengerForm = z
   .object({
     name: z.string().trim().min(2, "Enter the passenger’s full name.").max(100),
-    gender,
+    gender: z.enum(["M", "F"]),
     birthOrAge: z.enum(["age", "dob"]),
     age: z.union([z.number().int().min(1).max(120), z.nan()]).optional(),
     dateOfBirth: z.string().optional(),
@@ -279,7 +278,7 @@ function PassengerEditor({
     resolver: zodResolver(passengerForm),
     defaultValues: {
       name: existing?.name ?? "",
-      gender: existing?.gender ?? "M",
+      gender: existing?.gender === "F" ? "F" : "M",
       birthOrAge: existing?.dateOfBirth ? "dob" : "age",
       age: existing?.age ?? undefined,
       dateOfBirth: existing?.dateOfBirth?.slice(0, 10) ?? "",
@@ -354,7 +353,6 @@ function PassengerEditor({
           <select {...register("gender")}>
             <option value="M">Male</option>
             <option value="F">Female</option>
-            <option value="O">Other</option>
           </select>
         </label>
       </div>

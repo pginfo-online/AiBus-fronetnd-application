@@ -15,7 +15,6 @@ import {
 import { api, ApiError } from "@/src/api/client";
 import {
   couponValidation,
-  gender,
   passenger,
   type Bus,
   type profile,
@@ -68,7 +67,7 @@ const contact = z
           .int()
           .min(1, "Enter an age between 1 and 120.")
           .max(120),
-        gender,
+        gender: z.enum(["M", "F"]),
       }),
     ),
   })
@@ -93,7 +92,11 @@ const contact = z
 
 export type ContactData = z.infer<typeof contact>;
 
-const genderLabels = { M: "Male", F: "Female", O: "Other" };
+const passengerGenders = ["M", "F"] as const;
+const genderLabels: Record<(typeof passengerGenders)[number], string> = {
+  M: "Male",
+  F: "Female",
+};
 
 function ageOf(dob: string | null | undefined, age: number | null | undefined) {
   if (!dob) return age ?? NaN;
@@ -407,7 +410,10 @@ export function CheckoutForm({
                       `passengers.${i}`,
                       {
                         name: person.name,
-                        gender: person.gender,
+                        gender:
+                          person.gender === "M" || person.gender === "F"
+                            ? person.gender
+                            : ("" as unknown as "M" | "F"),
                         age: ageOf(person.dateOfBirth, person.age),
                       },
                       { shouldValidate: true, shouldDirty: true },
@@ -464,7 +470,7 @@ export function CheckoutForm({
                   <option value="" disabled>
                     {t("Select gender", "लिंग चुनें")}
                   </option>
-                  {gender.options.map((key) => (
+                  {passengerGenders.map((key) => (
                     <option key={key} value={key}>
                       {genderLabels[key]}
                     </option>
