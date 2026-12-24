@@ -64,7 +64,7 @@ export function PaymentReturn() {
       const isWallet =
         kindParam === "wallet" ||
         pending?.kind === "wallet" ||
-        Boolean(orderIdParam && /^CFW|^WLT/i.test(orderIdParam));
+        Boolean(orderIdParam && /^(?:CFW|WLT|WTOPUP)/i.test(orderIdParam));
 
       if (isWallet && (pending?.merchantTxnId || orderIdParam)) {
         const merchantTxnId = pending?.merchantTxnId || orderIdParam!;
@@ -140,6 +140,7 @@ export function PaymentReturn() {
             signal: controller.signal,
             query: { limit: 15 },
           });
+          const candidateIds: string[] = [];
           for (const item of recent.items) {
             const match = item.payments?.find(
               (p) =>
@@ -151,6 +152,46 @@ export function PaymentReturn() {
               merchantTxnId = match.merchantTxnId;
               gatewayOrderId = match.gatewayOrderId || match.merchantTxnId;
               break;
+            }
+            if (
+              candidateIds.length < 6 &&
+              [
+                "PAYMENT_PENDING",
+                "HELD",
+                "PAYMENT_SUCCESS",
+                "BOOKING_REQUESTED",
+                "BOOKING_UNKNOWN",
+                "BOOKING_FAILED",
+                "CONFIRMED",
+                "PAYMENT_FAILED",
+              ].includes(item.status)
+            ) {
+              candidateIds.push(item.id);
+            }
+          }
+          // Summary listings omit payment rows on the backend; inspect recent active candidates if needed.
+          if (!resolvedBookingId || !gatewayOrderId) {
+            for (const candidateId of candidateIds) {
+              if (controller.signal.aborted) break;
+              try {
+                const detail = await api("bookings/" + candidateId, booking, {
+                  session: true,
+                  signal: controller.signal,
+                });
+                const match = detail.payments?.find(
+                  (p) =>
+                    p.merchantTxnId === orderIdParam ||
+                    p.gatewayOrderId === orderIdParam,
+                );
+                if (match) {
+                  resolvedBookingId = detail.id;
+                  merchantTxnId = match.merchantTxnId;
+                  gatewayOrderId = match.gatewayOrderId || match.merchantTxnId;
+                  break;
+                }
+              } catch {
+                // Ignore individual candidate fetch errors
+              }
             }
           }
         } catch {
@@ -220,7 +261,9 @@ export function PaymentReturn() {
           result.status === "BOOKING_FAILED" ||
           result.booking?.status === "CONFIRMED" ||
           result.booking?.status === "PAYMENT_SUCCESS" ||
-          result.booking?.status === "BOOKING_REQUESTED"
+          result.booking?.status === "BOOKING_REQUESTED" ||
+          result.booking?.status === "REFUND_PENDING" ||
+          result.booking?.status === "REFUNDED"
         ) {
           clearPendingPayment(merchantTxnId);
           setState({
@@ -234,6 +277,20 @@ export function PaymentReturn() {
             () => router.replace(`/bookings/${resolvedBookingId}?live=1`),
             750,
           );
+          return;
+        }
+
+        if (result.booking?.status === "HOLD_EXPIRED") {
+          clearPendingPayment(merchantTxnId);
+          setState({
+            phase: "failed",
+            kind: "booking",
+            bookingId: resolvedBookingId,
+            messageEn:
+              "Seat hold expired before payment completed. Any captured charge is refunded automatically.",
+            messageHi:
+              "भुगतान पूरा होने से पहले सीट होल्ड समाप्त हो गया। काटी गई राशि स्वतः वापस की जाएगी।",
+          });
           return;
         }
 

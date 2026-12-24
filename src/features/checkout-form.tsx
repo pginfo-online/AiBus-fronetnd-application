@@ -201,7 +201,7 @@ export function CheckoutForm({
         (account.email && !account.email.endsWith("@mobile.aibus.app")
           ? account.email
           : ""),
-      phone: account.phone ?? account.personalPhone ?? "",
+      phone: normalizePhone(account.phone ?? account.personalPhone ?? ""),
       state: account.state ?? "",
       couponCode: "",
       useWallet: false,

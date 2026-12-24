@@ -21,7 +21,6 @@ import {
   Sparkles,
   Star,
   Ticket,
-  Wifi,
   Wind,
   X,
 } from "lucide-react";
@@ -134,12 +133,10 @@ function toggleItem<T>(list: T[], item: T): T[] {
 
 function BusCard({
   bus,
-  journeyData,
   womenOnly,
   onPick,
 }: {
   bus: Bus;
-  journeyData: Journey;
   womenOnly: boolean;
   onPick: (button: HTMLButtonElement) => void;
 }) {
@@ -227,7 +224,6 @@ function BusCard({
             )}
           </div>
           <p className="muted rb-bus-type">{bus.BusTypeName}</p>
-  
         </div>
 
         <div className="rb-bus-timeline">
@@ -1526,9 +1522,8 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
               <div className="stack">
                 {filteredBuses.slice(0, visibleCount).map((item) => (
                   <BusCard
-                    key={item.RouteBusId}
+                    key={`${item.RouteBusId}:${item.TripId}`}
                     bus={item}
-                    journeyData={j}
                     womenOnly={womenOnly}
                     onPick={(button) => {
                       opener.current = button;

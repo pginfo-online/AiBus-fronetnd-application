@@ -36,7 +36,13 @@ import {
 import { Problem, Skeleton } from "@/src/components/state";
 import { usePreferences, useText, useToast } from "@/src/components/providers";
 import { isSignedOut, SignIn, signOutUser, useProfile } from "./auth";
-import { openCashfreeCheckout, verifyWalletTopupWithRetry } from "./cashfree";
+import {
+  clearPendingPayment,
+  openCashfreeCheckout,
+  readPendingPayment,
+  verifyWalletTopupWithRetry,
+  type PendingPaymentContext,
+} from "./cashfree";
 import { usePassengers } from "./checkout-form";
 import { fare, INDIAN_STATES } from "./journey";
 
@@ -659,12 +665,78 @@ function WalletSection() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  const [pendingTopup, setPendingTopup] =
+    useState<PendingPaymentContext | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const saved = readPendingPayment();
+      if (saved?.kind === "wallet") {
+        setPendingTopup(saved);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const walletQuery = useQuery({
     queryKey: ["session", "wallet"],
     queryFn: ({ signal }) =>
       api("users/wallet", walletSummary, { session: true, signal }),
   });
+
+  async function completeWalletVerification(
+    params: { merchantTxnId: string; gatewayOrderId: string; amount?: number },
+    options?: { maxAttempts?: number; intervalMs?: number },
+  ) {
+    await verifyWalletTopupWithRetry(
+      {
+        merchantTxnId: params.merchantTxnId,
+        gatewayOrderId: params.gatewayOrderId,
+      },
+      options,
+    );
+    clearPendingPayment(params.merchantTxnId);
+    setPendingTopup(null);
+    await client.invalidateQueries({ queryKey: ["session"] });
+    showToast(
+      params.amount
+        ? t(
+            `Added ${fare(params.amount)} to AiBus Wallet`,
+            `वॉलेट में ${fare(params.amount)} जोड़े गए`,
+          )
+        : t("Wallet top-up confirmed", "वॉलेट टॉप-अप की पुष्टि हो गई"),
+    );
+  }
+
+  async function verifyPendingTopupNow() {
+    if (!pendingTopup || busy) return;
+    setBusy(true);
+    setError(undefined);
+    setStatusMsg(
+      t(
+        "Checking pending Cashfree wallet top-up…",
+        "लंबित Cashfree वॉलेट टॉप-अप की जाँच हो रही है…",
+      ),
+    );
+    try {
+      await completeWalletVerification(
+        {
+          merchantTxnId: pendingTopup.merchantTxnId,
+          gatewayOrderId: pendingTopup.gatewayOrderId,
+        },
+        { maxAttempts: 4, intervalMs: 1500 },
+      );
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+      setStatusMsg(null);
+    }
+  }
 
   async function addMoney(e: FormEvent) {
     e.preventDefault();
@@ -696,31 +768,57 @@ function WalletSection() {
       const checkoutResult = await openCashfreeCheckout(intent, {
         kind: "wallet",
       });
+      const savedPending = readPendingPayment(intent.merchantTxnId);
+      if (savedPending?.kind === "wallet") {
+        setPendingTopup(savedPending);
+      }
 
       if (checkoutResult.outcome === "redirected") {
         setStatusMsg(
           t("Completing Cashfree verification…", "Cashfree सत्यापन जारी है…"),
         );
+        await completeWalletVerification({
+          merchantTxnId: intent.merchantTxnId,
+          gatewayOrderId: intent.gatewayOrderId,
+          amount: num,
+        });
         return;
+      }
+
+      if (checkoutResult.outcome === "error") {
+        setStatusMsg(t("Checking payment status…", "भुगतान स्थिति जाँच रहे हैं…"));
+        try {
+          await completeWalletVerification(
+            {
+              merchantTxnId: intent.merchantTxnId,
+              gatewayOrderId: intent.gatewayOrderId,
+              amount: num,
+            },
+            { maxAttempts: 2, intervalMs: 1200 },
+          );
+          return;
+        } catch {
+          throw new Error(
+            checkoutResult.message ||
+              t(
+                "Wallet top-up did not complete. Please retry.",
+                "वॉलेट टॉप-अप पूरा नहीं हुआ। कृपया पुनः प्रयास करें।",
+              ),
+          );
+        }
       }
 
       if (checkoutResult.outcome === "dismissed") {
         // Verify once in case user closed right after completing UPI payment
         setStatusMsg(t("Checking payment status…", "भुगतान स्थिति जाँच रहे हैं…"));
         try {
-          await verifyWalletTopupWithRetry(
+          await completeWalletVerification(
             {
               merchantTxnId: intent.merchantTxnId,
               gatewayOrderId: intent.gatewayOrderId,
+              amount: num,
             },
             { maxAttempts: 2, intervalMs: 1200 },
-          );
-          await client.invalidateQueries({ queryKey: ["session"] });
-          showToast(
-            t(
-              `Added ${fare(num)} to AiBus Wallet`,
-              `वॉलेट में ${fare(num)} जोड़े गए`,
-            ),
           );
         } catch {
           showToast(
@@ -740,14 +838,11 @@ function WalletSection() {
           "Cashfree से भुगतान की पुष्टि हो रही है…",
         ),
       );
-      await verifyWalletTopupWithRetry({
+      await completeWalletVerification({
         merchantTxnId: intent.merchantTxnId,
         gatewayOrderId: intent.gatewayOrderId,
+        amount: num,
       });
-      await client.invalidateQueries({ queryKey: ["session"] });
-      showToast(
-        t(`Added ${fare(num)} to AiBus Wallet`, `वॉलेट में ${fare(num)} जोड़े गए`),
-      );
     } catch (err) {
       setError(err);
     } finally {
@@ -823,6 +918,35 @@ function WalletSection() {
           </button>
         </form>
       </div>
+
+      {pendingTopup && !busy && (
+        <div className="notice" role="status">
+          <ShieldCheck size={17} aria-hidden />
+          <span>
+            {t(
+              `Pending Cashfree top-up (${pendingTopup.merchantTxnId})`,
+              `लंबित Cashfree टॉप-अप (${pendingTopup.merchantTxnId})`,
+            )}
+          </span>
+          <button
+            type="button"
+            className="button secondary pill-btn"
+            onClick={() => void verifyPendingTopupNow()}
+          >
+            {t("Verify status", "स्थिति जांचें")}
+          </button>
+          <button
+            type="button"
+            className="rb-pill-tab"
+            onClick={() => {
+              clearPendingPayment(pendingTopup.merchantTxnId);
+              setPendingTopup(null);
+            }}
+          >
+            {t("Dismiss", "हटाएं")}
+          </button>
+        </div>
+      )}
 
       {statusMsg && (
         <p className="notice" role="status">

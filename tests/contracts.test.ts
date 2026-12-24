@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import nextConfig from "../next.config";
 import { backendUrl, operation } from "@/src/api/operations";
 import { checkout, hold, walletTopupIntent } from "@/src/api/contracts";
+import {
+  CashfreeError,
+  clearPendingPayment,
+  readPendingPayment,
+  savePendingPayment,
+} from "@/src/features/cashfree";
 import {
   daysAhead,
   departureTime,
@@ -128,6 +135,84 @@ describe("API trust boundary", () => {
         },
       }).success,
     ).toBe(true);
+    expect(
+      walletTopupIntent.safeParse({
+        merchantTxnId: "WTOPUP-550e8400-e29b-41d4-a716-446655440000",
+        gatewayOrderId: "WTOPUP-550e8400-e29b-41d4-a716-446655440000",
+        amount: 500,
+        currency: "INR",
+        gateway: "CASHFREE",
+        sdkPayload: {
+          orderId: "WTOPUP-550e8400-e29b-41d4-a716-446655440000",
+          paymentSessionId: "session_wallet_prod",
+          environment: "production",
+        },
+      }).success,
+    ).toBe(true);
+  });
+});
+
+function memoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() {
+      return map.size;
+    },
+    clear: () => map.clear(),
+    key: (index: number) => Array.from(map.keys())[index] ?? null,
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      map.set(key, value);
+    },
+    removeItem: (key: string) => {
+      map.delete(key);
+    },
+  };
+}
+
+describe("Cashfree helpers and CSP", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("persists pending Cashfree context across session/local storage and enforces TTL", () => {
+    const sessionStorage = memoryStorage();
+    const localStorage = memoryStorage();
+    vi.stubGlobal("window", { sessionStorage, localStorage });
+
+    const now = Date.now();
+    savePendingPayment({
+      kind: "wallet",
+      merchantTxnId: "WTOPUP-1234",
+      gatewayOrderId: "WTOPUP-1234",
+      amount: 500,
+      createdAt: now,
+    });
+    sessionStorage.clear();
+
+    expect(readPendingPayment("WTOPUP-1234")).toMatchObject({
+      kind: "wallet",
+      merchantTxnId: "WTOPUP-1234",
+      amount: 500,
+    });
+
+    vi.spyOn(Date, "now").mockReturnValue(now + 2 * 60 * 60 * 1000 + 1);
+    expect(readPendingPayment("WTOPUP-1234")).toBeNull();
+
+    vi.restoreAllMocks();
+    clearPendingPayment("WTOPUP-1234");
+    expect(readPendingPayment()).toBeNull();
+    expect(new CashfreeError("Payment cancelled").name).toBe("CashfreeError");
+  });
+
+  it("allows HTTPS bank 3DS form redirects in Content-Security-Policy", async () => {
+    const headerGroups = await nextConfig.headers?.();
+    const csp = headerGroups?.[0]?.headers.find(
+      (h) => h.key === "Content-Security-Policy",
+    )?.value;
+    expect(csp).toContain("form-action 'self' https:");
+    expect(csp).toContain("https://sdk.cashfree.com");
   });
 });
 

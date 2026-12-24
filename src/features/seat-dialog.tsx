@@ -36,7 +36,7 @@ import {
   type Journey,
 } from "./journey";
 import { isSignedOut, SignIn, useProfile } from "./auth";
-import { openCashfreeCheckout } from "./cashfree";
+import { clearPendingPayment, openCashfreeCheckout } from "./cashfree";
 import { CheckoutForm, type ContactData } from "./checkout-form";
 import {
   createOrder,
@@ -177,6 +177,7 @@ export default function SeatDialog({
           });
           if (signal.aborted) return;
           if (latest.status === "HOLD_EXPIRED") {
+            clearPendingPayment(order?.paymentIntent?.merchantTxnId);
             setPayment("expired");
             return;
           }
@@ -191,6 +192,7 @@ export default function SeatDialog({
               "CONFIRMED",
             ].includes(latest.status)
           ) {
+            clearPendingPayment(order?.paymentIntent?.merchantTxnId);
             void client.invalidateQueries({ queryKey: ["session"] });
             setPayment("check");
             router.push("/bookings/" + id + "?live=1");
@@ -234,7 +236,7 @@ export default function SeatDialog({
   async function verifyOrder(
     current: Order,
     quickCheck = false,
-  ): Promise<boolean> {
+  ): Promise<"confirmed" | "expired" | "failed" | "unresolved"> {
     setPayment("verifying");
     setError(undefined);
     try {
@@ -249,25 +251,34 @@ export default function SeatDialog({
         result.status === "BOOKING_FAILED" ||
         result.booking?.status === "PAYMENT_SUCCESS" ||
         result.booking?.status === "BOOKING_REQUESTED" ||
+        result.booking?.status === "REFUND_PENDING" ||
+        result.booking?.status === "REFUNDED" ||
         result.booking?.status === "CONFIRMED"
       ) {
+        clearPendingPayment(current.paymentIntent?.merchantTxnId);
         setPayment("check");
         router.push("/bookings/" + current.booking.id + "?live=1");
-        return true;
+        return "confirmed";
+      }
+      if (result.booking?.status === "HOLD_EXPIRED") {
+        clearPendingPayment(current.paymentIntent?.merchantTxnId);
+        setPayment("expired");
+        return "expired";
       }
       if (result.status === "FAILED") {
+        clearPendingPayment(current.paymentIntent?.merchantTxnId);
         setPaymentFailureReason(
           "Payment was declined or expired. Check before retrying.",
         );
         setPayment("failed");
-        return false;
+        return "failed";
       }
       setPayment(quickCheck ? "dismissed" : "verify_failed");
-      return false;
+      return "unresolved";
     } catch (err) {
       setError(err);
       setPayment("verify_failed");
-      return false;
+      return "unresolved";
     }
   }
 
@@ -279,6 +290,7 @@ export default function SeatDialog({
       return;
     }
     if (Date.parse(current.expiresAt) <= Date.now()) {
+      clearPendingPayment(current.paymentIntent.merchantTxnId);
       setPayment("expired");
       setError(
         new Error(
@@ -300,7 +312,7 @@ export default function SeatDialog({
       });
 
       if (outcome.outcome === "redirected") {
-        setPayment("verifying");
+        await verifyOrder(current, false);
         return;
       }
       if (outcome.outcome === "completed") {
@@ -308,6 +320,10 @@ export default function SeatDialog({
         return;
       }
       if (outcome.outcome === "error") {
+        const status = await verifyOrder(current, true);
+        if (status === "confirmed" || status === "expired") {
+          return;
+        }
         setPaymentFailureReason(
           outcome.message ||
             "Payment did not complete. Check booking status before retrying.",
@@ -319,7 +335,12 @@ export default function SeatDialog({
       await verifyOrder(current, true);
     } catch (err) {
       setError(err);
-      setPayment("dismissed");
+      setPaymentFailureReason(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not open Cashfree checkout. Check your connection and retry.",
+      );
+      setPayment("failed");
     }
   }
 

@@ -10,6 +10,14 @@ import {
 const CASHFREE_SDK_SRC = "https://sdk.cashfree.com/js/v3/cashfree.js";
 const PENDING_PREFIX = "aibus:pending-pay:";
 const LAST_PENDING_KEY = "aibus:pending-pay:latest";
+const PENDING_TTL_MS = 2 * 60 * 60 * 1000;
+
+export class CashfreeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CashfreeError";
+  }
+}
 
 export type CashfreeIntent =
   z.infer<typeof cashfreePaymentIntent> | z.infer<typeof walletTopupIntent>;
@@ -24,7 +32,7 @@ export interface PendingPaymentContext {
 }
 
 type CashfreeCheckoutResult = {
-  error?: { message?: string; code?: string };
+  error?: { message?: string; code?: string; type?: string };
   redirect?: boolean;
   paymentDetails?: { paymentMessage?: string };
 };
@@ -48,68 +56,146 @@ declare global {
 
 let sdkLoadPromise: Promise<void> | undefined;
 
-export function savePendingPayment(ctx: PendingPaymentContext) {
-  if (typeof window === "undefined") return;
+function getStores(): Storage[] {
+  if (typeof window === "undefined") return [];
+  const stores: Storage[] = [];
   try {
-    const serialized = JSON.stringify(ctx);
-    window.sessionStorage.setItem(
-      PENDING_PREFIX + ctx.merchantTxnId,
-      serialized,
-    );
-    window.sessionStorage.setItem(LAST_PENDING_KEY, serialized);
+    stores.push(window.sessionStorage);
   } catch {}
+  try {
+    stores.push(window.localStorage);
+  } catch {}
+  return stores;
+}
+
+function isFreshPending(
+  parsed: unknown,
+  orderId?: string | null,
+): parsed is PendingPaymentContext {
+  if (!parsed || typeof parsed !== "object") return false;
+  const ctx = parsed as PendingPaymentContext;
+  if (
+    (ctx.kind !== "booking" && ctx.kind !== "wallet") ||
+    typeof ctx.merchantTxnId !== "string" ||
+    typeof ctx.gatewayOrderId !== "string" ||
+    typeof ctx.createdAt !== "number"
+  ) {
+    return false;
+  }
+  if (Date.now() - ctx.createdAt > PENDING_TTL_MS) return false;
+  if (
+    orderId &&
+    ctx.merchantTxnId !== orderId &&
+    ctx.gatewayOrderId !== orderId
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function savePendingPayment(ctx: PendingPaymentContext) {
+  const serialized = JSON.stringify(ctx);
+  for (const store of getStores()) {
+    try {
+      store.setItem(PENDING_PREFIX + ctx.merchantTxnId, serialized);
+      store.setItem(LAST_PENDING_KEY, serialized);
+    } catch {}
+  }
 }
 
 export function readPendingPayment(
   orderId?: string | null,
 ): PendingPaymentContext | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = orderId
-      ? window.sessionStorage.getItem(PENDING_PREFIX + orderId) ||
-        window.sessionStorage.getItem(LAST_PENDING_KEY)
-      : window.sessionStorage.getItem(LAST_PENDING_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as PendingPaymentContext;
-    if (
-      orderId &&
-      parsed.merchantTxnId !== orderId &&
-      parsed.gatewayOrderId !== orderId
-    ) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
+  for (const store of getStores()) {
+    try {
+      const raw = orderId
+        ? store.getItem(PENDING_PREFIX + orderId) ||
+          store.getItem(LAST_PENDING_KEY)
+        : store.getItem(LAST_PENDING_KEY);
+      if (!raw) continue;
+      const parsed: unknown = JSON.parse(raw);
+      if (isFreshPending(parsed, orderId)) return parsed;
+    } catch {}
   }
+  return null;
 }
 
 export function clearPendingPayment(orderId?: string | null) {
-  if (typeof window === "undefined") return;
-  try {
-    if (orderId) {
-      window.sessionStorage.removeItem(PENDING_PREFIX + orderId);
-    }
-    const last = window.sessionStorage.getItem(LAST_PENDING_KEY);
-    if (last) {
-      const parsed = JSON.parse(last) as PendingPaymentContext;
-      if (!orderId || parsed.merchantTxnId === orderId) {
-        window.sessionStorage.removeItem(LAST_PENDING_KEY);
+  for (const store of getStores()) {
+    try {
+      if (orderId) {
+        store.removeItem(PENDING_PREFIX + orderId);
       }
-    }
-  } catch {}
+      const last = store.getItem(LAST_PENDING_KEY);
+      if (last) {
+        const parsed = JSON.parse(last) as PendingPaymentContext;
+        if (
+          !orderId ||
+          parsed.merchantTxnId === orderId ||
+          parsed.gatewayOrderId === orderId
+        ) {
+          store.removeItem(LAST_PENDING_KEY);
+        }
+      }
+    } catch {}
+  }
 }
 
 async function ensureCashfreeSdk(): Promise<CashfreeFactory> {
   if (window.Cashfree) return window.Cashfree;
   sdkLoadPromise ??= new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      `script[src^="${CASHFREE_SDK_SRC}"]`,
+    );
+    if (existing && existing.dataset.cfFailed === "1") {
+      existing.remove();
+    } else if (existing) {
+      const waitTimer = window.setTimeout(() => {
+        if (window.Cashfree) {
+          resolve();
+        } else {
+          existing.dataset.cfFailed = "1";
+          existing.remove();
+          reject(
+            new CashfreeError(
+              "Cashfree checkout SDK timed out. Check your network and try again.",
+            ),
+          );
+        }
+      }, 15_000);
+      existing.addEventListener(
+        "load",
+        () => {
+          clearTimeout(waitTimer);
+          resolve();
+        },
+        { once: true },
+      );
+      existing.addEventListener(
+        "error",
+        () => {
+          clearTimeout(waitTimer);
+          existing.dataset.cfFailed = "1";
+          existing.remove();
+          reject(
+            new CashfreeError(
+              "Cashfree checkout SDK could not load. Check your network and try again.",
+            ),
+          );
+        },
+        { once: true },
+      );
+      return;
+    }
+
     const script = document.createElement("script");
     const timer = window.setTimeout(fail, 15_000);
     function fail() {
       clearTimeout(timer);
+      script.dataset.cfFailed = "1";
       script.remove();
       reject(
-        new Error(
+        new CashfreeError(
           "Cashfree checkout SDK could not load. Check your network and try again.",
         ),
       );
@@ -128,7 +214,7 @@ async function ensureCashfreeSdk(): Promise<CashfreeFactory> {
 
   await sdkLoadPromise;
   if (!window.Cashfree) {
-    throw new Error("Cashfree checkout SDK is unavailable.");
+    throw new CashfreeError("Cashfree checkout SDK is unavailable.");
   }
   return window.Cashfree;
 }
@@ -143,8 +229,13 @@ export async function openCashfreeCheckout(
   outcome: "completed" | "redirected" | "dismissed" | "error";
   message?: string;
 }> {
-  if (intent.gateway !== "CASHFREE" || !intent.sdkPayload?.paymentSessionId) {
-    throw new Error("Invalid Cashfree payment session payload.");
+  if (
+    intent.gateway !== "CASHFREE" ||
+    !intent.sdkPayload?.paymentSessionId ||
+    (intent.sdkPayload.environment !== "sandbox" &&
+      intent.sdkPayload.environment !== "production")
+  ) {
+    throw new CashfreeError("Invalid Cashfree payment session payload.");
   }
 
   savePendingPayment({
@@ -156,11 +247,20 @@ export async function openCashfreeCheckout(
   });
 
   const Cashfree = await ensureCashfreeSdk();
-  const instance = Cashfree({ mode: intent.sdkPayload.environment });
-  const result = await instance.checkout({
-    paymentSessionId: intent.sdkPayload.paymentSessionId,
-    redirectTarget: "_modal",
-  });
+  let result: CashfreeCheckoutResult;
+  try {
+    const instance = Cashfree({ mode: intent.sdkPayload.environment });
+    result = await instance.checkout({
+      paymentSessionId: intent.sdkPayload.paymentSessionId,
+      redirectTarget: "_modal",
+    });
+  } catch (err) {
+    throw new CashfreeError(
+      err instanceof Error && err.message
+        ? err.message
+        : "Cashfree checkout could not be initialized.",
+    );
+  }
 
   if (result?.redirect) {
     return { outcome: "redirected" };
@@ -173,9 +273,13 @@ export async function openCashfreeCheckout(
   }
   if (result?.error) {
     const msg = result.error.message || "";
+    const code = result.error.code || "";
+    const type = result.error.type || "";
     const looksDismissed =
-      /cancel|close|abort|dismiss/i.test(msg) ||
-      result.error.code === "action_cancelled";
+      type === "user_dropped_error" ||
+      code === "payment_aborted" ||
+      code === "action_cancelled" ||
+      /cancel|close|abort|dismiss/i.test(msg);
     return {
       outcome: looksDismissed ? "dismissed" : "error",
       message: msg || "Checkout was closed before payment completed.",
@@ -254,13 +358,13 @@ export async function verifyWalletTopupWithRetry(
     } catch (err) {
       const stillPending =
         err instanceof ApiError &&
-        err.status === 400 &&
-        /not confirmed/i.test(err.message);
+        (err.retryable ||
+          (err.status === 400 && /not confirmed/i.test(err.message)));
       if (!stillPending || i === maxAttempts - 1) {
         throw err;
       }
       await new Promise((r) => setTimeout(r, intervalMs));
     }
   }
-  throw new Error("Wallet top-up verification timed out.");
+  throw new CashfreeError("Wallet top-up verification timed out.");
 }

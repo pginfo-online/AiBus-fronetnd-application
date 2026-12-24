@@ -429,7 +429,7 @@ function ConfirmationTracker({
           ? "done"
           : bookingSent
             ? "active"
-            : "active",
+            : "pending",
     },
     {
       label: t("Issuing E-Ticket & PNR", "ई-टिकट और पीएनआर जारी"),
@@ -972,6 +972,17 @@ export function BookingDetail({ id }: { id: string }) {
           ),
           "success",
         );
+      } else if (
+        result.status === "BOOKING_UNKNOWN" ||
+        result.status === "BOOKING_FAILED"
+      ) {
+        showToast(
+          t(
+            "Payment captured; finalizing booking or automatic refund.",
+            "भुगतान प्राप्त हुआ; बुकिंग या स्वतः रिफंड प्रक्रिया में है।",
+          ),
+          "info",
+        );
       } else if (result.status === "FAILED") {
         showToast(
           t("Payment failed or expired.", "भुगतान विफल या समाप्त हो गया।"),
@@ -1029,6 +1040,33 @@ export function BookingDetail({ id }: { id: string }) {
         return;
       }
       if (outcome.outcome === "error") {
+        try {
+          const checked = await verifyBookingPayment(
+            {
+              bookingId: trip.id,
+              merchantTxnId: intent.merchantTxnId,
+              gatewayOrderId: intent.gatewayOrderId,
+            },
+            { maxAttempts: 2, intervalMs: 1200 },
+          );
+          if (
+            checked.status === "SUCCESS" ||
+            checked.status === "BOOKING_UNKNOWN" ||
+            checked.status === "BOOKING_FAILED"
+          ) {
+            showToast(
+              t(
+                "Payment received! Updating booking status…",
+                "भुगतान प्राप्त! बुकिंग स्थिति अपडेट हो रही है…",
+              ),
+              "success",
+            );
+            void query.refetch();
+            return;
+          }
+        } catch {
+          // Surface original Cashfree error message below
+        }
         showToast(
           outcome.message ||
             t("Payment failed. You can retry.", "भुगतान विफल हुआ। पुनः प्रयास करें।"),

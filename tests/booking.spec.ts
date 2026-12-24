@@ -255,6 +255,113 @@ test("Cashfree return URL verifies order and redirects to live booking page", as
   await expect(page.getByText("PNR ABC", { exact: true })).toBeVisible();
 });
 
+test("Cashfree return handles omitted list payments and WTOPUP wallet orders", async ({
+  page,
+}) => {
+  await page.goto("/account");
+  await signIn(page);
+  await expect(
+    page.getByRole("heading", { name: "Personal information" }),
+  ).toBeVisible();
+
+  await page.route("**/api/aibus/bookings/my-bookings*", async (r) => {
+    const response = await r.fetch();
+    const json = (await response.json()) as {
+      success: boolean;
+      data?: {
+        items?: Array<Record<string, unknown>>;
+        nextCursor?: string | null;
+      };
+    };
+    const items = (json.data?.items ?? []).map((item) => {
+      const { payments: _omitted, ...summary } = item;
+      void _omitted;
+      return summary;
+    });
+    await r.fulfill({
+      status: response.status(),
+      contentType: "application/json",
+      body: JSON.stringify({
+        ...json,
+        data: { ...json.data, items },
+      }),
+    });
+  });
+
+  await page.goto("/payment/complete?order_id=fixture-txn");
+  await expect(page).toHaveURL(
+    /\/bookings\/faf4ac93-5c0e-4545-b1ec-3ec4d41dcb1d\?live=1$/,
+    { timeout: 8000 },
+  );
+  await expect(page.getByText("PNR ABC", { exact: true })).toBeVisible();
+
+  const walletVerify = page.waitForResponse((r) =>
+    r.url().endsWith("/users/wallet/topup/verify"),
+  );
+  await page.goto(
+    "/payment/complete?order_id=WTOPUP-550e8400-e29b-41d4-a716-446655440000",
+  );
+  expect((await walletVerify).status()).toBe(200);
+  await expect(page).toHaveURL(/\/account(?:#wallet)?$/, { timeout: 8000 });
+  await expect(page.getByText("₹400")).toBeVisible();
+});
+
+test("Cashfree checkout handles payment_aborted dismissal and gateway errors cleanly", async ({
+  page,
+}) => {
+  await page.route("https://sdk.cashfree.com/js/v3/cashfree.js", (r) =>
+    r.fulfill({
+      contentType: "application/javascript",
+      body: "window.__cfMode = 'aborted'; window.Cashfree = function() { return { checkout: async function() { if (window.__cfMode === 'aborted') return { error: { code: 'payment_aborted', type: 'user_dropped_error', message: 'Payment aborted by user' } }; return { error: { code: 'gateway_error', message: 'Bank server declined' } }; } }; };",
+    }),
+  );
+  await page.route("**/api/aibus/payments/verify", (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, data: { status: "PENDING" } }),
+    }),
+  );
+
+  await page.goto("/account");
+  await signIn(page);
+  await expect(
+    page.getByRole("heading", { name: "Personal information" }),
+  ).toBeVisible();
+
+  await page.goto(route);
+  await page.getByRole("button", { name: "View seats" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /A1.*Available/ }).click();
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await dialog.getByRole("radio", { name: /Railway Station/ }).check();
+  await dialog.getByRole("radio", { name: /Dadar/ }).check();
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await dialog
+    .getByRole("combobox", { name: "Saved passenger for A1" })
+    .selectOption({ label: "Asha Rao" });
+  await dialog.getByRole("button", { name: "Continue to payment" }).click();
+
+  await expect(
+    dialog.getByText(/Cashfree checkout closed before completion/i),
+  ).toBeVisible({ timeout: 8000 });
+  const reopen = dialog.getByRole("button", {
+    name: "Reopen Cashfree checkout",
+  });
+  await expect(reopen).toBeVisible();
+
+  await page.evaluate(() => {
+    (window as unknown as { __cfMode?: string }).__cfMode = "gateway_error";
+  });
+  await reopen.click();
+  await expect(dialog.getByText("Bank server declined")).toBeVisible({
+    timeout: 8000,
+  });
+  await expect(
+    dialog.getByRole("button", { name: "Retry Cashfree payment" }),
+  ).toBeVisible();
+});
+
 test("mobile language and theme controls persist", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

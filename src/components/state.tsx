@@ -1,6 +1,7 @@
 "use client";
 import { CircleAlert, Route } from "lucide-react";
 import { ApiError } from "@/src/api/client";
+import { CashfreeError } from "@/src/features/cashfree";
 
 export function Problem({
   error,
@@ -10,12 +11,16 @@ export function Problem({
   retry?: () => void;
 }) {
   const problem = error instanceof ApiError ? error : undefined;
+  const safeClientMessage =
+    error instanceof CashfreeError ? error.message : undefined;
   return (
     <div className="notice error" role="alert">
       <CircleAlert size={19} aria-hidden />
       <div>
         <strong>
-          {problem?.message ?? "Something went wrong. Please try again."}
+          {problem?.message ??
+            safeClientMessage ??
+            "Something went wrong. Please try again."}
         </strong>
         {problem?.requestId && <small>Reference {problem.requestId}</small>}
         {retry && (

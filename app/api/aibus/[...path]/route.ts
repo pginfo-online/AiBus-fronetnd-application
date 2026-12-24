@@ -77,6 +77,54 @@ function failure(
   );
 }
 
+function isAllowedOrigin(req: NextRequest): boolean {
+  const origin = req.headers.get("origin");
+  if (!origin) return false;
+  let parsedOrigin: string;
+  try {
+    parsedOrigin = new URL(origin).origin;
+  } catch {
+    return false;
+  }
+
+  const configured = process.env.AIBUS_WEB_ORIGIN;
+  if (configured) {
+    const allowed = configured
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .flatMap((item) => {
+        try {
+          return [new URL(item).origin];
+        } catch {
+          return [];
+        }
+      });
+    return allowed.includes(parsedOrigin);
+  }
+
+  const expected = new Set<string>([req.nextUrl.origin]);
+  const host =
+    req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+    req.headers.get("host")?.split(",")[0]?.trim();
+  if (host) {
+    const forwardedProto = req.headers
+      .get("x-forwarded-proto")
+      ?.split(",")[0]
+      ?.trim();
+    const proto =
+      forwardedProto === "https" || forwardedProto === "http"
+        ? forwardedProto
+        : req.nextUrl.protocol.replace(":", "");
+    try {
+      expected.add(new URL(`${proto}://${host}`).origin);
+    } catch {
+      // Ignore malformed host header; req.nextUrl.origin remains checked.
+    }
+  }
+  return expected.has(parsedOrigin);
+}
+
 async function handle(
   req: NextRequest,
   ctx: RouteContext<"/api/aibus/[...path]">,
@@ -88,8 +136,7 @@ async function handle(
 
   if (
     req.method !== "GET" &&
-    (req.headers.get("origin") !==
-      (process.env.AIBUS_WEB_ORIGIN || req.nextUrl.origin) ||
+    (!isAllowedOrigin(req) ||
       !req.headers.get("content-type")?.startsWith("application/json"))
   ) {
     return failure(403, "ORIGIN_DENIED", requestId);
