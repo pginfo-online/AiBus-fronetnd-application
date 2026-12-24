@@ -591,7 +591,6 @@ export function CheckoutForm({
                 onChange={(e) => {
                   const val = e.target.value.toUpperCase();
                   setCouponInput(val);
-                  setValue("couponCode", val);
                   setCouponError(null);
                 }}
                 placeholder={t("Enter coupon code", "कूपन कोड दर्ज करें")}
@@ -636,6 +635,14 @@ export function CheckoutForm({
         {couponError && (
           <small className="field-error" role="alert">
             {couponError}
+          </small>
+        )}
+        {!appliedCoupon && couponInput.trim().length > 0 && !couponError && (
+          <small className="muted">
+            {t(
+              "Tap Apply to activate this coupon before continuing.",
+              "जारी रखने से पहले इस कूपन को लागू करने के लिए Apply दबाएं।",
+            )}
           </small>
         )}
       </div>

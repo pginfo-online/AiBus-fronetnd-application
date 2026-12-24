@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { api, ApiError } from "@/src/api/client";
 import {
+  cashfreePaymentIntent,
   checkout,
   hold,
   type Bus,
@@ -140,12 +141,24 @@ export async function verifyOrderPayment(
   );
 }
 
+export async function createBookingPaymentIntent(bookingId: string) {
+  return api("payments/intent", cashfreePaymentIntent, {
+    method: "POST",
+    session: true,
+    key:
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : undefined,
+    body: { bookingId, gateway: "CASHFREE" },
+  });
+}
+
 export async function resumePaymentIntent(input: {
   bookingId: string;
   merchantTxnId: string;
   gatewayOrderId: string;
 }) {
-  return api("payments/resume", checkout.shape.paymentIntent.unwrap(), {
+  return api("payments/resume", cashfreePaymentIntent, {
     method: "POST",
     session: true,
     body: input,

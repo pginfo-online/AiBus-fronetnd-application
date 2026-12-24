@@ -45,7 +45,10 @@ import {
   openCashfreeCheckout,
   verifyBookingPayment,
 } from "@/src/features/cashfree";
-import { resumePaymentIntent } from "@/src/features/checkout-requests";
+import {
+  createBookingPaymentIntent,
+  resumePaymentIntent,
+} from "@/src/features/checkout-requests";
 import {
   dateLabel,
   daysAhead,
@@ -353,7 +356,10 @@ export function Bookings() {
                               <span className="rb-link-cta">
                                 {item.status === "PAYMENT_PENDING"
                                   ? t("Resume / verify", "पूरा करें / जाँचें")
-                                  : t("See details", "विवरण देखें")}
+                                  : item.status === "HELD" ||
+                                      item.status === "INITIATED"
+                                    ? t("Complete payment", "भुगतान पूरा करें")
+                                    : t("See details", "विवरण देखें")}
                               </span>
                             </div>
                           </Link>
@@ -874,6 +880,7 @@ export function BookingDetail({ id }: { id: string }) {
   const [recipientEmail, setRecipientEmail] = useState("");
   const [resumeBusy, setResumeBusy] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState(false);
+  const [paymentActionError, setPaymentActionError] = useState<unknown>();
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const query = useQuery({
@@ -935,6 +942,10 @@ export function BookingDetail({ id }: { id: string }) {
     !query.isError &&
     trip.status === "PAYMENT_PENDING" &&
     Boolean(pendingCashfree?.gatewayOrderId);
+  const canInitiateHeldPayment =
+    !query.isError &&
+    (trip.status === "HELD" || trip.status === "INITIATED") &&
+    !pendingCashfree;
   const walletUsed = Number(trip.walletAmount ?? 0);
   const cashfreePaid = Math.max(0, Number(trip.totalFare) - walletUsed);
   const policyList = trip.cancellationPolicy ?? [];
@@ -1008,9 +1019,98 @@ export function BookingDetail({ id }: { id: string }) {
     }
   }
 
+  async function runCashfreeOrderCheckout(
+    intent: Awaited<ReturnType<typeof resumePaymentIntent>>,
+  ) {
+    const outcome = await openCashfreeCheckout(intent, {
+      kind: "booking",
+      bookingId: trip.id,
+    });
+    if (outcome.outcome === "redirected") {
+      showToast(
+        t(
+          "Completing payment with Cashfree…",
+          "Cashfree पर भुगतान पूरा हो रहा है…",
+        ),
+        "info",
+      );
+      return;
+    }
+    if (outcome.outcome === "error") {
+      try {
+        const checked = await verifyBookingPayment(
+          {
+            bookingId: trip.id,
+            merchantTxnId: intent.merchantTxnId,
+            gatewayOrderId: intent.gatewayOrderId,
+          },
+          { maxAttempts: 2, intervalMs: 1200 },
+        );
+        if (
+          checked.status === "SUCCESS" ||
+          checked.status === "BOOKING_UNKNOWN" ||
+          checked.status === "BOOKING_FAILED"
+        ) {
+          showToast(
+            t(
+              "Payment received! Updating booking status…",
+              "भुगतान प्राप्त! बुकिंग स्थिति अपडेट हो रही है…",
+            ),
+            "success",
+          );
+          void query.refetch();
+          return;
+        }
+      } catch {
+        // Surface original Cashfree error message below
+      }
+      showToast(
+        outcome.message ||
+          t("Payment failed. You can retry.", "भुगतान विफल हुआ। पुनः प्रयास करें।"),
+        "info",
+      );
+      void query.refetch();
+      return;
+    }
+    const result = await verifyBookingPayment(
+      {
+        bookingId: trip.id,
+        merchantTxnId: intent.merchantTxnId,
+        gatewayOrderId: intent.gatewayOrderId,
+      },
+      outcome.outcome === "completed"
+        ? { maxAttempts: 12, intervalMs: 2500 }
+        : { maxAttempts: 2, intervalMs: 1200 },
+    );
+    if (result.status !== "SUCCESS") {
+      showToast(
+        outcome.outcome === "dismissed"
+          ? t(
+              "Checkout closed before completing payment.",
+              "चेकआउट बंद हो गया।",
+            )
+          : t("Checking payment status…", "भुगतान की जाँच जारी है…"),
+        "info",
+      );
+      void query.refetch();
+      return;
+    }
+    showToast(
+      t(
+        "Payment received! Confirming your ticket automatically…",
+        "भुगतान प्राप्त! टिकट की पुष्टि हो रही है…",
+      ),
+      "success",
+    );
+    await client.invalidateQueries({
+      queryKey: ["session", "booking", id],
+    });
+  }
+
   async function resumePayment() {
     if (!pendingCashfree?.gatewayOrderId) return;
     setResumeBusy(true);
+    setPaymentActionError(undefined);
     try {
       const intent = await resumePaymentIntent({
         bookingId: trip.id,
@@ -1025,96 +1125,36 @@ export function BookingDetail({ id }: { id: string }) {
           ),
         );
       }
-      const outcome = await openCashfreeCheckout(intent, {
-        kind: "booking",
-        bookingId: trip.id,
-      });
-      if (outcome.outcome === "redirected") {
-        showToast(
-          t(
-            "Completing payment with Cashfree…",
-            "Cashfree पर भुगतान पूरा हो रहा है…",
-          ),
-          "info",
-        );
-        return;
-      }
-      if (outcome.outcome === "error") {
-        try {
-          const checked = await verifyBookingPayment(
-            {
-              bookingId: trip.id,
-              merchantTxnId: intent.merchantTxnId,
-              gatewayOrderId: intent.gatewayOrderId,
-            },
-            { maxAttempts: 2, intervalMs: 1200 },
-          );
-          if (
-            checked.status === "SUCCESS" ||
-            checked.status === "BOOKING_UNKNOWN" ||
-            checked.status === "BOOKING_FAILED"
-          ) {
-            showToast(
-              t(
-                "Payment received! Updating booking status…",
-                "भुगतान प्राप्त! बुकिंग स्थिति अपडेट हो रही है…",
-              ),
-              "success",
-            );
-            void query.refetch();
-            return;
-          }
-        } catch {
-          // Surface original Cashfree error message below
-        }
-        showToast(
-          outcome.message ||
-            t("Payment failed. You can retry.", "भुगतान विफल हुआ। पुनः प्रयास करें।"),
-          "info",
-        );
-        void query.refetch();
-        return;
-      }
-      const result = await verifyBookingPayment(
-        {
-          bookingId: trip.id,
-          merchantTxnId: intent.merchantTxnId,
-          gatewayOrderId: intent.gatewayOrderId,
-        },
-        outcome.outcome === "completed"
-          ? { maxAttempts: 12, intervalMs: 2500 }
-          : { maxAttempts: 2, intervalMs: 1200 },
-      );
-      if (result.status !== "SUCCESS") {
-        showToast(
-          outcome.outcome === "dismissed"
-            ? t(
-                "Checkout closed before completing payment.",
-                "चेकआउट बंद हो गया।",
-              )
-            : t("Checking payment status…", "भुगतान की जाँच जारी है…"),
-          "info",
-        );
-        void query.refetch();
-        return;
-      }
-      showToast(
-        t(
-          "Payment received! Confirming your ticket automatically…",
-          "भुगतान प्राप्त! टिकट की पुष्टि हो रही है…",
-        ),
-        "success",
-      );
-      await client.invalidateQueries({
-        queryKey: ["session", "booking", id],
-      });
+      await runCashfreeOrderCheckout(intent);
     } catch (error) {
+      setPaymentActionError(error);
       showToast(
         error instanceof Error
           ? error.message
           : t("Could not resume payment.", "भुगतान पुनः शुरू नहीं हो सका।"),
         "info",
       );
+      void query.refetch();
+    } finally {
+      setResumeBusy(false);
+    }
+  }
+
+  async function startHeldPayment() {
+    setResumeBusy(true);
+    setPaymentActionError(undefined);
+    try {
+      const intent = await createBookingPaymentIntent(trip.id);
+      await runCashfreeOrderCheckout(intent);
+    } catch (error) {
+      setPaymentActionError(error);
+      showToast(
+        error instanceof Error
+          ? error.message
+          : t("Could not start payment.", "भुगतान शुरू नहीं हो सका।"),
+        "info",
+      );
+      void query.refetch();
     } finally {
       setResumeBusy(false);
     }
@@ -1437,6 +1477,43 @@ export function BookingDetail({ id }: { id: string }) {
           )}
         </p>
       )}
+
+      {canInitiateHeldPayment && (
+        <section
+          className="rb-live-confirm-banner rb-resume-banner"
+          aria-live="polite"
+        >
+          <div>
+            <strong>
+              {t(
+                "Seat hold active — complete your Cashfree payment",
+                "सीट होल्ड सक्रिय है — अपना Cashfree भुगतान पूरा करें",
+              )}
+            </strong>
+            <p className="muted">
+              {t(
+                "Your seats are reserved for this booking. Pay before the hold expires to issue your ticket.",
+                "आपकी सीटें इस बुकिंग के लिए आरक्षित हैं। टिकट जारी करने के लिए होल्ड समाप्त होने से पहले भुगतान करें।",
+              )}
+            </p>
+          </div>
+          <div className="ab-resume-actions">
+            <button
+              type="button"
+              className="button primary pill-btn"
+              disabled={resumeBusy || verifyBusy || query.isFetching}
+              onClick={() => void startHeldPayment()}
+            >
+              <ShieldCheck size={16} aria-hidden />
+              {resumeBusy
+                ? t("Opening checkout…", "चेकआउट खुल रहा है…")
+                : t("Pay via Cashfree", "Cashfree से भुगतान करें")}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {Boolean(paymentActionError) && <Problem error={paymentActionError} />}
 
       {canResumePayment && (
         <section
