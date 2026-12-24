@@ -13,6 +13,7 @@ test("primary screens and seat picker pass automated WCAG A/AA checks", async ({
     "/help",
     "/account",
     "/bookings",
+    "/payment/complete?order_id=missing-test",
   ]) {
     await page.goto(path);
     if (path === "/account" || path === "/bookings")
@@ -39,8 +40,10 @@ test("primary screens and seat picker pass automated WCAG A/AA checks", async ({
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
   await page.goto("/");
+  await page.getByRole("button", { name: /Account menu/i }).click();
   await page.getByRole("button", { name: "Use dark theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.keyboard.press("Escape");
   await expect(page.locator(".topbar .brand")).toHaveCSS(
     "color",
     "rgb(245, 246, 250)",

@@ -29,7 +29,7 @@ export default function HomePage() {
         name: "How do I book an online bus ticket on AiBus?",
         acceptedAnswer: {
           "@type": "Answer",
-          text: "Select your departure and destination cities, pick your travel date, compare live operator buses, choose your seat and boarding point, apply any active coupon, and complete payment via Razorpay or AiBus Wallet.",
+          text: "Select your departure and destination cities, pick your travel date, compare live operator buses, choose your seat and boarding point, apply any active coupon, and complete payment via Cashfree or AiBus Wallet.",
         },
       },
       {

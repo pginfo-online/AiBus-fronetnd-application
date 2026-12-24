@@ -40,12 +40,16 @@ import {
   Reveal,
 } from "@/src/components/motion";
 import { daysAhead } from "@/src/features/journey";
+import { VERIFIED_CITIES } from "@/src/config/navigation";
 
 export function SearchModeHeader() {
   const t = useText();
   return (
     <>
-      <nav className="ab-mode-tabs" aria-label={t("Booking modes", "बुकिंग विकल्प")}>
+      <nav
+        className="ab-mode-tabs"
+        aria-label={t("Booking modes", "बुकिंग विकल्प")}
+      >
         <Link href="/" aria-current="page" className="ab-mode-tab active">
           <BusFront size={18} aria-hidden />
           <span>{t("Buses", "बस")}</span>
@@ -131,10 +135,7 @@ export function Offers({ full = false }: { full?: boolean }) {
       <div className="ab-section-head">
         <div>
           <h2 id="offers-heading">
-            {t(
-              "Bus Booking Discount Offers",
-              "बस बुकिंग डिस्काउंट ऑफ़र",
-            )}
+            {t("Bus Booking Discount Offers", "बस बुकिंग डिस्काउंट ऑफ़र")}
           </h2>
           <p className="muted">
             {t(
@@ -181,9 +182,7 @@ export function Offers({ full = false }: { full?: boolean }) {
                 className="ab-promo-link"
               >
                 <div className="ab-promo-top">
-                  <span className="ab-promo-cat">
-                    {item.category || "Bus"}
-                  </span>
+                  <span className="ab-promo-cat">{item.category || "Bus"}</span>
                   <span className="ab-promo-badge">
                     <BadgePercent size={13} aria-hidden />
                     {item.discountBadge}
@@ -317,7 +316,10 @@ export function WhyChooseSection() {
         </div>
       </div>
 
-      <HorizontalCarousel label={t("Why choose AiBus", "AiBus की विशेषताएं")} step={300}>
+      <HorizontalCarousel
+        label={t("Why choose AiBus", "AiBus की विशेषताएं")}
+        step={300}
+      >
         {usps.map(({ Icon, tone, title, body }) => (
           <article key={title} className={`ab-usp-card tone-${tone}`}>
             <span className="ab-usp-icon" aria-hidden>
@@ -333,14 +335,78 @@ export function WhyChooseSection() {
 }
 
 const SRTCS = [
-  { code: "APSRTC", name: "Andhra Pradesh State RTC", color: "#c2410c", fromCityId: 4292, toCityId: 5215, from: "Bengaluru", to: "Hyderabad" },
-  { code: "TGSRTC", name: "Telangana State RTC", color: "#0369a1", fromCityId: 5215, toCityId: 4292, from: "Hyderabad", to: "Bengaluru" },
-  { code: "KSRTC", name: "Karnataka State RTC", color: "#9f1b24", fromCityId: 4292, toCityId: 4562, from: "Bengaluru", to: "Chennai" },
-  { code: "Kerala RTC", name: "Kerala State RTC", color: "#15803d", fromCityId: 4292, toCityId: 4562, from: "Bengaluru", to: "Chennai" },
-  { code: "GSRTC", name: "Gujarat State RTC", color: "#7c3aed", fromCityId: 4292, toCityId: 5215, from: "Bengaluru", to: "Hyderabad" },
-  { code: "MSRTC", name: "Maharashtra State RTC", color: "#b91c1c", fromCityId: 4562, toCityId: 4292, from: "Chennai", to: "Bengaluru" },
-  { code: "RSRTC", name: "Rajasthan State RTC", color: "#b45309", fromCityId: 5215, toCityId: 4292, from: "Hyderabad", to: "Bengaluru" },
-  { code: "UPSRTC", name: "Uttar Pradesh State RTC", color: "#0f766e", fromCityId: 4292, toCityId: 4562, from: "Bengaluru", to: "Chennai" },
+  {
+    code: "APSRTC",
+    name: "Andhra Pradesh State RTC",
+    color: "#c2410c",
+    fromCityId: VERIFIED_CITIES.Vijayawada,
+    toCityId: VERIFIED_CITIES.Hyderabad,
+    from: "Vijayawada",
+    to: "Hyderabad",
+  },
+  {
+    code: "TGSRTC",
+    name: "Telangana State RTC",
+    color: "#0369a1",
+    fromCityId: VERIFIED_CITIES.Hyderabad,
+    toCityId: VERIFIED_CITIES.Bengaluru,
+    from: "Hyderabad",
+    to: "Bengaluru",
+  },
+  {
+    code: "KSRTC",
+    name: "Karnataka State RTC",
+    color: "#9f1b24",
+    fromCityId: VERIFIED_CITIES.Bengaluru,
+    toCityId: VERIFIED_CITIES.Chennai,
+    from: "Bengaluru",
+    to: "Chennai",
+  },
+  {
+    code: "Kerala RTC",
+    name: "Kerala State RTC",
+    color: "#15803d",
+    fromCityId: VERIFIED_CITIES.Bengaluru,
+    toCityId: VERIFIED_CITIES.Coimbatore,
+    from: "Bengaluru",
+    to: "Coimbatore",
+  },
+  {
+    code: "GSRTC",
+    name: "Gujarat State RTC",
+    color: "#7c3aed",
+    fromCityId: VERIFIED_CITIES.Pune,
+    toCityId: VERIFIED_CITIES.Mumbai,
+    from: "Pune",
+    to: "Mumbai",
+  },
+  {
+    code: "MSRTC",
+    name: "Maharashtra State RTC",
+    color: "#b91c1c",
+    fromCityId: VERIFIED_CITIES.Pune,
+    toCityId: VERIFIED_CITIES.Mumbai,
+    from: "Pune",
+    to: "Mumbai",
+  },
+  {
+    code: "RSRTC",
+    name: "Rajasthan State RTC",
+    color: "#b45309",
+    fromCityId: VERIFIED_CITIES.Hyderabad,
+    toCityId: VERIFIED_CITIES.Bengaluru,
+    from: "Hyderabad",
+    to: "Bengaluru",
+  },
+  {
+    code: "UPSRTC",
+    name: "Uttar Pradesh State RTC",
+    color: "#0f766e",
+    fromCityId: VERIFIED_CITIES.Bengaluru,
+    toCityId: VERIFIED_CITIES.Chennai,
+    from: "Bengaluru",
+    to: "Chennai",
+  },
 ];
 
 export function SrtcSection() {
@@ -373,7 +439,10 @@ export function SrtcSection() {
         </Link>
       </div>
 
-      <HorizontalCarousel label={t("State RTC bus partners", "राज्य RTC पार्टनर")} step={280}>
+      <HorizontalCarousel
+        label={t("State RTC bus partners", "राज्य RTC पार्टनर")}
+        step={280}
+      >
         {SRTCS.map((rtc) => (
           <article key={rtc.code} className="ab-srtc-card">
             <div
@@ -416,22 +485,34 @@ export function AssuredBanner() {
     {
       title: t("Bus cancelled?", "बस रद्द हो गई?"),
       value: t("100% Refund", "100% रिफंड"),
-      desc: t("Full eligible fare refunded promptly.", "पात्र किराए का पूर्ण रिफंड।"),
+      desc: t(
+        "Full eligible fare refunded promptly.",
+        "पात्र किराए का पूर्ण रिफंड।",
+      ),
     },
     {
       title: t("Service issue?", "सेवा में समस्या?"),
       value: t("24×7 Support", "24×7 सहायता"),
-      desc: t("Fast resolution with operator tracking.", "त्वरित सहायता और समाधान।"),
+      desc: t(
+        "Fast resolution with operator tracking.",
+        "त्वरित सहायता और समाधान।",
+      ),
     },
     {
       title: t("Changed your plans?", "योजना बदल गई?"),
       value: t("Live Quote", "लाइव रिफंड कोट"),
-      desc: t("Preview exact deduction before cancelling.", "रद्द करने से पहले शुल्क जानें।"),
+      desc: t(
+        "Preview exact deduction before cancelling.",
+        "रद्द करने से पहले शुल्क जानें।",
+      ),
     },
     {
       title: t("Secure checkout?", "सुरक्षित भुगतान?"),
       value: t("Instant E-Ticket", "तुरंत ई-टिकट"),
-      desc: t("Razorpay + AiBus Wallet with GST PDF.", "Razorpay और वॉलेट से तुरंत टिकट।"),
+      desc: t(
+        "Cashfree + AiBus Wallet with GST PDF.",
+        "Cashfree और वॉलेट से तुरंत टिकट।",
+      ),
     },
   ];
 
@@ -499,25 +580,97 @@ const BUS_TYPES = [
 export function EditorialShowcase() {
   const t = useText();
   const benefits = [
-    t("Compare live fares across private & State RTC operators", "निजी और राज्य RTC बसों के लाइव किराए की तुलना करें"),
-    t("Interactive lower & upper sleeper berth seat maps", "लोअर और अपर स्लीपर बर्थ के लाइव सीट मैप"),
-    t("Zero printing needed with instant M-ticket & GST PDF", "तुरंत एम-टिकट और जीएसटी पीडीएफ डाउनलोड"),
-    t("Dedicated women-friendly seat filter & safety cues", "महिलाओं के लिए सुरक्षित सीट फ़िल्टर"),
-    t("Verified boarding & dropping landmarks with contact details", "सत्यापित बोर्डिंग और ड्रॉपिंग पॉइंट"),
-    t("Apply verified promo codes directly at checkout", "चेकआउट पर सत्यापित कूपन कोड लागू करें"),
-    t("Combine AiBus Wallet cash with UPI, Cards, or Net Banking", "वॉलेट बैलेंस के साथ UPI/कार्ड भुगतान"),
-    t("Transparent live cancellation fee preview before cancelling", "रद्द करने से पहले सटीक शुल्क प्रीव्यू"),
-    t("Real-time PNR lookup without needing to sign in", "बिना लॉग इन किए PNR से टिकट खोजें"),
-    t("24×7 customer support & in-app ticket tracking", "24×7 ग्राहक सहायता और टिकट ट्रैकिंग"),
+    t(
+      "Compare live fares across private & State RTC operators",
+      "निजी और राज्य RTC बसों के लाइव किराए की तुलना करें",
+    ),
+    t(
+      "Interactive lower & upper sleeper berth seat maps",
+      "लोअर और अपर स्लीपर बर्थ के लाइव सीट मैप",
+    ),
+    t(
+      "Zero printing needed with instant M-ticket & GST PDF",
+      "तुरंत एम-टिकट और जीएसटी पीडीएफ डाउनलोड",
+    ),
+    t(
+      "Dedicated women-friendly seat filter & safety cues",
+      "महिलाओं के लिए सुरक्षित सीट फ़िल्टर",
+    ),
+    t(
+      "Verified boarding & dropping landmarks with contact details",
+      "सत्यापित बोर्डिंग और ड्रॉपिंग पॉइंट",
+    ),
+    t(
+      "Apply verified promo codes directly at checkout",
+      "चेकआउट पर सत्यापित कूपन कोड लागू करें",
+    ),
+    t(
+      "Combine AiBus Wallet cash with UPI, Cards, or Net Banking",
+      "वॉलेट बैलेंस के साथ UPI/कार्ड भुगतान",
+    ),
+    t(
+      "Transparent live cancellation fee preview before cancelling",
+      "रद्द करने से पहले सटीक शुल्क प्रीव्यू",
+    ),
+    t(
+      "Real-time PNR lookup without needing to sign in",
+      "बिना लॉग इन किए PNR से टिकट खोजें",
+    ),
+    t(
+      "24×7 customer support & in-app ticket tracking",
+      "24×7 ग्राहक सहायता और टिकट ट्रैकिंग",
+    ),
   ];
 
   const steps = [
-    { n: "1", title: t("Enter route & date", "रूट और तिथि दर्ज करें"), desc: t("Select departure city, destination city, and journey date.", "प्रस्थान, गंतव्य शहर और यात्रा तिथि चुनें।") },
-    { n: "2", title: t("Compare live buses", "लाइव बसों की तुलना करें"), desc: t("Filter by AC, Sleeper, timings, amenities, and price.", "AC, स्लीपर, समय, सुविधा और किराए से फ़िल्टर करें।") },
-    { n: "3", title: t("Pick seats & stops", "सीट और स्टॉप चुनें"), desc: t("Choose your exact berth plus boarding & dropping points.", "अपनी पसंदीदा सीट और बोर्डिंग/ड्रॉपिंग पॉइंट चुनें।") },
-    { n: "4", title: t("Add passengers", "यात्री विवरण जोड़ें"), desc: t("Autofill saved travellers or enter contact details once.", "सहेजे गए यात्री चुनें या नया विवरण दर्ज करें।") },
-    { n: "5", title: t("Apply offers & pay", "ऑफ़र लागू कर भुगतान करें"), desc: t("Use coupon code, AiBus Wallet, or Razorpay checkout.", "कूपन, वॉलेट या Razorpay से सुरक्षित भुगतान करें।") },
-    { n: "6", title: t("Get instant e-ticket", "तुरंत ई-टिकट पाएं"), desc: t("Download your GST ticket PDF or look it up anytime by PNR.", "जीएसटी पीडीएफ डाउनलोड करें या PNR से देखें।") },
+    {
+      n: "1",
+      title: t("Enter route & date", "रूट और तिथि दर्ज करें"),
+      desc: t(
+        "Select departure city, destination city, and journey date.",
+        "प्रस्थान, गंतव्य शहर और यात्रा तिथि चुनें।",
+      ),
+    },
+    {
+      n: "2",
+      title: t("Compare live buses", "लाइव बसों की तुलना करें"),
+      desc: t(
+        "Filter by AC, Sleeper, timings, amenities, and price.",
+        "AC, स्लीपर, समय, सुविधा और किराए से फ़िल्टर करें।",
+      ),
+    },
+    {
+      n: "3",
+      title: t("Pick seats & stops", "सीट और स्टॉप चुनें"),
+      desc: t(
+        "Choose your exact berth plus boarding & dropping points.",
+        "अपनी पसंदीदा सीट और बोर्डिंग/ड्रॉपिंग पॉइंट चुनें।",
+      ),
+    },
+    {
+      n: "4",
+      title: t("Add passengers", "यात्री विवरण जोड़ें"),
+      desc: t(
+        "Autofill saved travellers or enter contact details once.",
+        "सहेजे गए यात्री चुनें या नया विवरण दर्ज करें।",
+      ),
+    },
+    {
+      n: "5",
+      title: t("Apply offers & pay", "ऑफ़र लागू कर भुगतान करें"),
+      desc: t(
+        "Use coupon code, AiBus Wallet, or Cashfree checkout.",
+        "कूपन, वॉलेट या Cashfree से सुरक्षित भुगतान करें।",
+      ),
+    },
+    {
+      n: "6",
+      title: t("Get instant e-ticket", "तुरंत ई-टिकट पाएं"),
+      desc: t(
+        "Download your GST ticket PDF or look it up anytime by PNR.",
+        "जीएसटी पीडीएफ डाउनलोड करें या PNR से देखें।",
+      ),
+    },
   ];
 
   return (
@@ -525,9 +678,7 @@ export function EditorialShowcase() {
       {/* Editorial Block 1: Services */}
       <Reveal as="section" className="ab-editorial-grid">
         <div className="ab-editorial-copy">
-          <h2>
-            {t("Online Bus Booking Services", "ऑनलाइन बस बुकिंग सेवाएं")}
-          </h2>
+          <h2>{t("Online Bus Booking Services", "ऑनलाइन बस बुकिंग सेवाएं")}</h2>
           <p className="muted">
             {t(
               "AiBus is built to make intercity bus ticket booking across India effortless, transparent, and fast. Whether you are planning a weekend getaway, daily commute, or festival travel home, compare real-time schedules and seat availability in one place.",
@@ -614,14 +765,39 @@ export function EditorialShowcase() {
         <div className="ab-offers-banner-art" aria-hidden>
           <svg viewBox="0 0 260 190" fill="none" className="ab-deals-svg">
             <circle cx="136" cy="96" r="76" fill="rgba(255,255,255,0.12)" />
-            <rect x="64" y="48" width="112" height="96" rx="18" fill="#1e3a8a" />
+            <rect
+              x="64"
+              y="48"
+              width="112"
+              height="96"
+              rx="18"
+              fill="#1e3a8a"
+            />
             <rect x="74" y="58" width="92" height="76" rx="12" fill="#2563eb" />
-            <rect x="102" y="34" width="36" height="18" rx="6" stroke="#fbbf24" strokeWidth="6" />
-            <path d="M180 42l14 26-26 6 24 22-14 26-16-22-26 8 18-24-16-24 26 8z" fill="#fbbf24" />
+            <rect
+              x="102"
+              y="34"
+              width="36"
+              height="18"
+              rx="6"
+              stroke="#fbbf24"
+              strokeWidth="6"
+            />
+            <path
+              d="M180 42l14 26-26 6 24 22-14 26-16-22-26 8 18-24-16-24 26 8z"
+              fill="#fbbf24"
+            />
             <circle cx="52" cy="64" r="10" fill="#fdebed" opacity="0.9" />
             <circle cx="218" cy="134" r="8" fill="#ffffff" opacity="0.7" />
             <rect x="92" y="84" width="56" height="24" rx="12" fill="#ffffff" />
-            <text x="120" y="101" textAnchor="middle" fill="#b91c2c" fontSize="13" fontWeight="900">
+            <text
+              x="120"
+              y="101"
+              textAnchor="middle"
+              fill="#b91c2c"
+              fontSize="13"
+              fontWeight="900"
+            >
               % OFF
             </text>
           </svg>
@@ -691,9 +867,7 @@ export function EditorialShowcase() {
           />
         </div>
         <div className="ab-editorial-copy">
-          <h2>
-            {t("Last Hour Ticket Booking", "अंतिम समय की टिकट बुकिंग")}
-          </h2>
+          <h2>{t("Last Hour Ticket Booking", "अंतिम समय की टिकट बुकिंग")}</h2>
           <p className="muted">
             {t(
               "Need to travel tonight? Check real-time seat inventory across hundreds of overnight AC Sleeper, Volvo, and Express departures. Pick your exact available berth and receive boarding landmark directions instantly.",
@@ -720,7 +894,11 @@ const PRIVATE_OPERATORS = [
   { name: "Orange Travels", tag: "Volvo Multi-Axle", color: "#ea580c" },
   { name: "SRS Travels", tag: "South India Express", color: "#7c3aed" },
   { name: "Kallada Travels", tag: "Premium Sleeper", color: "#0f766e" },
-  { name: "Shyamoli Paribahan", tag: "East & North Corridors", color: "#dc2626" },
+  {
+    name: "Shyamoli Paribahan",
+    tag: "East & North Corridors",
+    color: "#dc2626",
+  },
   { name: "Fresh Bus", tag: "Zero-Emission EV", color: "#0284c7" },
   { name: "Sugama Tourist", tag: "Trusted Daily Buses", color: "#be123c" },
 ];
@@ -743,7 +921,10 @@ export function PrivateOperatorsSection() {
         </div>
       </div>
 
-      <HorizontalCarousel label={t("Top private bus operators", "शीर्ष निजी बस ऑपरेटर")} step={280}>
+      <HorizontalCarousel
+        label={t("Top private bus operators", "शीर्ष निजी बस ऑपरेटर")}
+        step={280}
+      >
         {PRIVATE_OPERATORS.map((op) => (
           <Link
             key={op.name}
@@ -769,14 +950,70 @@ export function PrivateOperatorsSection() {
 }
 
 const ALL_ROUTES = [
-  { fromCityId: 4292, toCityId: 4562, from: "Bengaluru", to: "Chennai", tag: "AC & Volvo Express", tone: "0" },
-  { fromCityId: 4292, toCityId: 5215, from: "Bengaluru", to: "Hyderabad", tag: "Overnight Sleepers", tone: "1" },
-  { fromCityId: 4562, toCityId: 4292, from: "Chennai", to: "Bengaluru", tag: "Daily Frequent Buses", tone: "2" },
-  { fromCityId: 5215, toCityId: 4292, from: "Hyderabad", to: "Bengaluru", tag: "Multi-Axle Coaches", tone: "3" },
-  { fromCityId: 4562, toCityId: 5215, from: "Chennai", to: "Hyderabad", tag: "AC Sleeper Corridor", tone: "1" },
-  { fromCityId: 5215, toCityId: 4562, from: "Hyderabad", to: "Chennai", tag: "Comfort Semi-Sleeper", tone: "0" },
-  { fromCityId: 4292, toCityId: 4562, from: "Bengaluru", to: "Coimbatore", tag: "Morning & Night", tone: "3" },
-  { fromCityId: 5215, toCityId: 4292, from: "Vijayawada", to: "Hyderabad", tag: "Express Departures", tone: "2" },
+  {
+    fromCityId: VERIFIED_CITIES.Bengaluru,
+    toCityId: VERIFIED_CITIES.Chennai,
+    from: "Bengaluru",
+    to: "Chennai",
+    tag: "AC & Volvo Express",
+    tone: "0",
+  },
+  {
+    fromCityId: VERIFIED_CITIES.Bengaluru,
+    toCityId: VERIFIED_CITIES.Hyderabad,
+    from: "Bengaluru",
+    to: "Hyderabad",
+    tag: "Overnight Sleepers",
+    tone: "1",
+  },
+  {
+    fromCityId: VERIFIED_CITIES.Chennai,
+    toCityId: VERIFIED_CITIES.Bengaluru,
+    from: "Chennai",
+    to: "Bengaluru",
+    tag: "Daily Frequent Buses",
+    tone: "2",
+  },
+  {
+    fromCityId: VERIFIED_CITIES.Hyderabad,
+    toCityId: VERIFIED_CITIES.Bengaluru,
+    from: "Hyderabad",
+    to: "Bengaluru",
+    tag: "Multi-Axle Coaches",
+    tone: "3",
+  },
+  {
+    fromCityId: VERIFIED_CITIES.Chennai,
+    toCityId: VERIFIED_CITIES.Hyderabad,
+    from: "Chennai",
+    to: "Hyderabad",
+    tag: "AC Sleeper Corridor",
+    tone: "1",
+  },
+  {
+    fromCityId: VERIFIED_CITIES.Hyderabad,
+    toCityId: VERIFIED_CITIES.Chennai,
+    from: "Hyderabad",
+    to: "Chennai",
+    tag: "Comfort Semi-Sleeper",
+    tone: "0",
+  },
+  {
+    fromCityId: VERIFIED_CITIES.Bengaluru,
+    toCityId: VERIFIED_CITIES.Coimbatore,
+    from: "Bengaluru",
+    to: "Coimbatore",
+    tag: "Morning & Night",
+    tone: "3",
+  },
+  {
+    fromCityId: VERIFIED_CITIES.Vijayawada,
+    toCityId: VERIFIED_CITIES.Hyderabad,
+    from: "Vijayawada",
+    to: "Hyderabad",
+    tag: "Express Departures",
+    tone: "2",
+  },
 ];
 
 export function PopularRoutes() {
@@ -968,7 +1205,7 @@ export function HomeFaq() {
         "क्या मैं AiBus वॉलेट बैलेंस को कूपन छूट के साथ उपयोग कर सकता हूँ?",
       ),
       a: t(
-        "Yes. Apply your verified promo code at checkout and toggle AiBus Wallet to pay partially or fully with your wallet cash alongside Razorpay UPI, cards, or netbanking.",
+        "Yes. Apply your verified promo code at checkout and toggle AiBus Wallet to pay partially or fully with your wallet cash alongside Cashfree UPI, cards, or netbanking.",
         "हाँ। चेकआउट पर प्रोमो कोड लागू करें और वॉलेट बैलेंस से आंशिक या पूर्ण भुगतान करें।",
       ),
     },
@@ -1085,10 +1322,26 @@ export function HomeFaq() {
 export function StatsCounterBanner() {
   const t = useText();
   const stats = [
-    { end: 28000, suffix: "+", label: t("City routes across India", "भारत भर में शहर रूट") },
-    { end: 4500, suffix: "+", label: t("Verified bus partners", "सत्यापित बस ऑपरेटर") },
-    { end: 10, suffix: "L+", label: t("Happy traveller journeys", "सफल बस यात्राएं") },
-    { end: 24, suffix: "×7", label: t("Dedicated live support", "समर्पित लाइव सहायता") },
+    {
+      end: 28000,
+      suffix: "+",
+      label: t("City routes across India", "भारत भर में शहर रूट"),
+    },
+    {
+      end: 4500,
+      suffix: "+",
+      label: t("Verified bus partners", "सत्यापित बस ऑपरेटर"),
+    },
+    {
+      end: 10,
+      suffix: "L+",
+      label: t("Happy traveller journeys", "सफल बस यात्राएं"),
+    },
+    {
+      end: 24,
+      suffix: "×7",
+      label: t("Dedicated live support", "समर्पित लाइव सहायता"),
+    },
   ];
 
   return (
@@ -1150,7 +1403,10 @@ export function AppDownloadAndAbout() {
             {t("Browse Live Offers", "लाइव ऑफ़र देखें")}
             <ArrowRight size={16} aria-hidden />
           </Link>
-          <Link href="/cancellation-policy" className="button secondary pill-btn">
+          <Link
+            href="/cancellation-policy"
+            className="button secondary pill-btn"
+          >
             {t("Cancellation Policy", "रद्दीकरण नीति")}
           </Link>
         </div>
@@ -1160,7 +1416,7 @@ export function AppDownloadAndAbout() {
         <h2>{t("About AiBus", "AiBus के बारे में")}</h2>
         <p className="muted">
           {t(
-            "AiBus simplifies online bus ticket booking across India by combining real-time seat layouts, verified private and State RTC operators, instant Razorpay & wallet payments, transparent cancellation policies, and 24×7 self-service ticket management.",
+            "AiBus simplifies online bus ticket booking across India by combining real-time seat layouts, verified private and State RTC operators, instant Cashfree & wallet payments, transparent cancellation policies, and 24×7 self-service ticket management.",
             "AiBus रीयल-टाइम सीट लेआउट, सत्यापित निजी और राज्य RTC ऑपरेटरों, सुरक्षित भुगतान और पारदर्शी रद्दीकरण नीति के साथ ऑनलाइन बस बुकिंग को आसान बनाता है।",
           )}
         </p>

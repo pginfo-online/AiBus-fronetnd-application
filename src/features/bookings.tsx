@@ -9,23 +9,31 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
+  ArrowRight,
   BusFront,
   Check,
-  MapPin,
+  CheckCircle2,
+  Clock,
   Copy,
+  CreditCard,
   Download,
   Headphones,
-  Users,
   Mail,
+  MapPin,
+  ReceiptText,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Ticket,
+  Users,
+  Wallet,
 } from "lucide-react";
 import { z } from "zod";
-import { api, ApiError } from "@/src/api/client";
+import { api, ApiError, ensureRefreshedSession } from "@/src/api/client";
 import {
   booking,
   bookingPage,
+  cancellationPolicyItem,
   cancellationQuote,
   cancellationResult,
   resendTicketResult,
@@ -33,20 +41,23 @@ import {
 import { Empty, Problem, Skeleton } from "@/src/components/state";
 import { useText, useToast } from "@/src/components/providers";
 import { SignIn, isSignedOut, useProfile } from "@/src/features/auth";
-import { dateLabel, departureTime, fare } from "@/src/features/journey";
-import { openCheckout } from "@/src/features/razorpay";
 import {
-  resumePaymentIntent,
-  verifyReceipt,
-} from "@/src/features/checkout-requests";
+  openCashfreeCheckout,
+  verifyBookingPayment,
+} from "@/src/features/cashfree";
+import { resumePaymentIntent } from "@/src/features/checkout-requests";
+import {
+  dateLabel,
+  daysAhead,
+  departureTime,
+  fare,
+} from "@/src/features/journey";
 import {
   TRANSITIONAL_BOOKING_STATUSES,
   useBookingLive,
 } from "@/src/features/use-booking-live";
-
 import { Boarding, Stops, TicketActions } from "./ticket-view";
 import { needsUpdates } from "./trip-tools";
-import { daysAhead } from "./journey";
 
 const filters = [
   ["ALL", "All", "सभी"],
@@ -65,18 +76,52 @@ function statusLabel(status: string) {
   return status.replace(/_/g, " ").toLowerCase();
 }
 
+function formatCancellationWindow(
+  item: z.infer<typeof cancellationPolicyItem>,
+  t: (en: string, hi: string) => string,
+) {
+  const mins = item.Mins ?? 0;
+  if (mins <= 0) return t("At departure", "प्रस्थान समय पर");
+  if (mins >= 1440 && mins % 1440 === 0) {
+    const days = mins / 1440;
+    return days === 1
+      ? t("> 1 day before departure", "प्रस्थान से > 1 दिन पहले")
+      : t(`> ${days} days before departure`, `प्रस्थान से > ${days} दिन पहले`);
+  }
+  if (mins >= 60) {
+    const hrs = Math.round((mins / 60) * 10) / 10;
+    return t(`> ${hrs} hrs before departure`, `प्रस्थान से > ${hrs} घंटे पहले`);
+  }
+  return t(`> ${mins} mins before departure`, `प्रस्थान से > ${mins} मिनट पहले`);
+}
+
+function formatBusType(busType: string) {
+  return busType
+    .replaceAll("_", " ")
+    .toLowerCase()
+    .replace(/\b[a-z]/g, (c) => c.toUpperCase())
+    .replace(/\bAc\b/g, "AC");
+}
+
+function formatTimestamp(iso?: string | null) {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(ms));
+}
+
 export async function downloadTicketPdf(bookingId: string) {
   let response = await fetch(`/api/aibus/tickets/booking/${bookingId}/pdf`, {
     credentials: "same-origin",
   });
   if (response.status === 401) {
-    const refreshed = await fetch("/api/aibus/auth/refresh", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    if (refreshed.ok) {
+    const refreshed = await ensureRefreshedSession().catch(() => false);
+    if (refreshed) {
       response = await fetch(`/api/aibus/tickets/booking/${bookingId}/pdf`, {
         credentials: "same-origin",
       });
@@ -87,10 +132,13 @@ export async function downloadTicketPdf(bookingId: string) {
   }
   if (!response.ok) throw new Error("Ticket PDF is not ready yet.");
   const file = await response.blob();
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const match = /filename="?([^";\n]+)"?/i.exec(disposition);
+  const filename = match?.[1] || `aibus-ticket-${bookingId.slice(0, 8)}.pdf`;
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "aibus-ticket.pdf";
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -168,26 +216,28 @@ export function Bookings() {
           <h1>{t("My bookings", "मेरी बुकिंग")}</h1>
           <p className="muted">
             {t(
-              "Track upcoming journeys, download PDF tickets, or cancel seats.",
-              "आगामी यात्राएँ ट्रैक करें, पीडीएफ टिकट डाउनलोड करें या सीट रद्द करें।",
+              "Track upcoming journeys, download PDF tickets, monitor refunds, or cancel seats.",
+              "आगामी यात्राएँ ट्रैक करें, पीडीएफ टिकट डाउनलोड करें, रिफंड देखें या सीट रद्द करें।",
             )}
           </p>
         </div>
-        <button
-          type="button"
-          className="icon-button"
-          disabled={list.isFetching}
-          onClick={() => void list.refetch()}
-          aria-label={t("Refresh trips", "यात्राएँ ताज़ा करें")}
-        >
-          <RefreshCw
-            className={list.isFetching ? "rb-spin" : undefined}
-            size={20}
-          />
-        </button>
-        <Link href="/manage" className="button secondary pill-btn">
-          {t("Lookup by PNR / Booking ID", "पीएनआर से खोजें")}
-        </Link>
+        <div className="ab-page-head-actions">
+          <button
+            type="button"
+            className="icon-button"
+            disabled={list.isFetching}
+            onClick={() => void list.refetch()}
+            aria-label={t("Refresh trips", "यात्राएँ ताज़ा करें")}
+          >
+            <RefreshCw
+              className={list.isFetching ? "rb-spin" : undefined}
+              size={20}
+            />
+          </button>
+          <Link href="/manage" className="button secondary pill-btn">
+            {t("Lookup by PNR / Booking ID", "पीएनआर से खोजें")}
+          </Link>
+        </div>
       </div>
 
       <div
@@ -227,82 +277,89 @@ export function Bookings() {
               trips.length > 0 && (
                 <section className="stack" key={future ? "future" : "past"}>
                   {filter === "ALL" && !future && (
-                    <h2>{t("Past bookings", "पिछली बुकिंग")}</h2>
+                    <h2>{t("Past & closed bookings", "पिछली और बंद बुकिंग")}</h2>
                   )}
                   <div className={future ? "trip-gallery" : "stack"}>
-                    {trips.map((item) => (
-                      <article className="trip-shell" key={item.id}>
-                        {future && (
-                          <div className="trip-sky">
-                            <div>
-                              <strong>
-                                {departureTime(item.pickupTime || "")}
-                              </strong>
-                              {item.journeyDate === today &&
-                                t("Today, ", "आज, ")}
-                              {dateLabel(item.journeyDate)}
-                            </div>
-                            <Link
-                              href={"/bookings/" + item.id + "?view=boarding"}
-                            >
-                              <MapPin size={16} />
-                              {t("Boarding point", "बोर्डिंग पॉइंट")}
-                            </Link>
-                          </div>
-                        )}
-                        <Link
-                          href={"/bookings/" + item.id}
-                          className="rb-trip-row-card"
-                        >
-                          <div className="rb-trip-row-left">
-                            <span className="rb-trip-row-icon" aria-hidden>
-                              <BusFront size={20} />
-                            </span>
-                            <div>
-                              <div className="rb-trip-row-title">
+                    {trips.map((item) => {
+                      const pnr = item.ticket?.pnrNumber || item.providerPnrNo;
+                      const activeRefund = item.refunds?.[0];
+                      return (
+                        <article className="trip-shell" key={item.id}>
+                          {future && (
+                            <div className="trip-sky">
+                              <div>
                                 <strong>
-                                  {item.fromCityName} → {item.toCityName}
+                                  {departureTime(item.pickupTime || "")}
                                 </strong>
-                                <span
-                                  className="status-pill"
-                                  data-status={item.status}
-                                >
-                                  {statusLabel(item.status)}
-                                </span>
+                                {item.journeyDate === today &&
+                                  t("Today, ", "आज, ")}
+                                {dateLabel(item.journeyDate)}
                               </div>
-                              <p className="muted">
-                                {dateLabel(item.journeyDate)} ·{" "}
-                                {item.operatorName}
-                              </p>
-                              {item.pickupLocation && (
-                                <p className="muted">
-                                  {item.pickupLocation} →{" "}
-                                  {item.dropoffLocation || item.toCityName}
-                                </p>
-                              )}
-                              <small className="muted">
-                                {!!item.seats?.length && (
-                                  <>
-                                    <Users size={14} aria-hidden />{" "}
-                                    {item.seats.length} ·{" "}
-                                  </>
-                                )}
-                                {item.bookingNumber}
-                                {item.ticket?.pnrNumber
-                                  ? ` · PNR ${item.ticket.pnrNumber}`
-                                  : ""}
-                              </small>
+                              <Link
+                                href={"/bookings/" + item.id + "?view=boarding"}
+                              >
+                                <MapPin size={16} />
+                                {t("Boarding point", "बोर्डिंग पॉइंट")}
+                              </Link>
                             </div>
-                          </div>
-                          <div className="rb-trip-row-right">
-                            <strong>{fare(item.totalFare)}</strong>
-                            <span className="rb-link-cta">
-                              {t("See details", "विवरण देखें")}
-                            </span>
-                          </div>
-                        </Link>
-                      </article>
-                    ))}
+                          )}
+                          <Link
+                            href={"/bookings/" + item.id}
+                            className="rb-trip-row-card"
+                          >
+                            <div className="rb-trip-row-left">
+                              <span className="rb-trip-row-icon" aria-hidden>
+                                <BusFront size={20} />
+                              </span>
+                              <div>
+                                <div className="rb-trip-row-title">
+                                  <strong>
+                                    {item.fromCityName} → {item.toCityName}
+                                  </strong>
+                                  <span
+                                    className="status-pill"
+                                    data-status={item.status}
+                                  >
+                                    {statusLabel(item.status)}
+                                  </span>
+                                </div>
+                                <p className="muted">
+                                  {dateLabel(item.journeyDate)} ·{" "}
+                                  {item.operatorName}
+                                </p>
+                                {item.pickupLocation && (
+                                  <p className="muted">
+                                    {item.pickupLocation} →{" "}
+                                    {item.dropoffLocation || item.toCityName}
+                                  </p>
+                                )}
+                                <small className="muted">
+                                  {!!item.seats?.length && (
+                                    <>
+                                      <Users size={14} aria-hidden />{" "}
+                                      {item.seats.length} ·{" "}
+                                    </>
+                                  )}
+                                  {item.bookingNumber}
+                                  {pnr ? ` · PNR ${pnr}` : ""}
+                                  {activeRefund
+                                    ? ` · Refund ${statusLabel(activeRefund.status)}`
+                                    : ""}
+                                </small>
+                              </div>
+                            </div>
+                            <div className="rb-trip-row-right">
+                              <strong>{fare(item.totalFare)}</strong>
+                              <span className="rb-link-cta">
+                                {item.status === "PAYMENT_PENDING"
+                                  ? t("Resume / verify", "पूरा करें / जाँचें")
+                                  : t("See details", "विवरण देखें")}
+                              </span>
+                            </div>
+                          </Link>
+                        </article>
+                      );
+                    })}
                   </div>
                 </section>
               ),
@@ -341,6 +398,198 @@ export function Bookings() {
   );
 }
 
+function ConfirmationTracker({
+  trip,
+  liveConnected,
+}: {
+  trip: z.infer<typeof booking>;
+  liveConnected: boolean;
+}) {
+  const t = useText();
+  const paidDone =
+    trip.status === "PAYMENT_SUCCESS" ||
+    trip.status === "BOOKING_REQUESTED" ||
+    trip.status === "BOOKING_UNKNOWN" ||
+    trip.status === "CONFIRMED";
+  const bookingSent =
+    trip.status === "BOOKING_REQUESTED" ||
+    trip.status === "BOOKING_UNKNOWN" ||
+    trip.status === "CONFIRMED";
+  const steps = [
+    {
+      label: t("Payment received", "भुगतान प्राप्त"),
+      sub: t("Verified securely", "सुरक्षित रूप से सत्यापित"),
+      state: paidDone ? "done" : "active",
+    },
+    {
+      label: t("Confirming seats with operator", "ऑपरेटर से सीट कन्फर्मेशन"),
+      sub: t("Locking seats & boarding pass", "सीटें और बोर्डिंग पास सुरक्षित"),
+      state:
+        trip.status === "CONFIRMED"
+          ? "done"
+          : bookingSent
+            ? "active"
+            : "active",
+    },
+    {
+      label: t("Issuing E-Ticket & PNR", "ई-टिकट और पीएनआर जारी"),
+      sub: t("Generating PDF & SMS receipt", "पीडीएफ और एसएमएस रसीद"),
+      state: trip.status === "CONFIRMED" ? "done" : "pending",
+    },
+  ];
+
+  return (
+    <section
+      className="pass-confirm trip-enter"
+      role="status"
+      aria-live="polite"
+    >
+      <div className="pass-ring" aria-hidden />
+      <h2>{t("Confirming your booking…", "बुकिंग की पुष्टि हो रही है…")}</h2>
+      <p>
+        {t(
+          "We’ve received your payment and are issuing your PNR.",
+          "भुगतान प्राप्त हुआ, पीएनआर जारी किया जा रहा है।",
+        )}
+      </p>
+
+      <ol
+        className="ab-live-tracker"
+        aria-label={t("Booking confirmation steps", "बुकिंग पुष्टि चरण")}
+      >
+        {steps.map((s, idx) => (
+          <li key={s.label} className={`ab-tracker-step ${s.state}`}>
+            <span className="ab-tracker-dot" aria-hidden>
+              {s.state === "done" ? <Check size={13} /> : idx + 1}
+            </span>
+            <div>
+              <strong>{s.label}</strong>
+              <small>{s.sub}</small>
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      <div className="ab-tracker-preview">
+        <span>
+          <strong>
+            {trip.fromCityName} → {trip.toCityName}
+          </strong>{" "}
+          · {dateLabel(trip.journeyDate)}
+        </span>
+        <span>
+          {trip.operatorName} · {fare(trip.totalFare)}
+        </span>
+      </div>
+
+      <small className="muted">
+        {trip.bookingNumber} ·{" "}
+        {liveConnected
+          ? t("Live updates active", "लाइव अपडेट सक्रिय")
+          : t("Checking automatically", "स्वतः जाँच जारी है")}
+      </small>
+      <p className="muted">
+        {t(
+          "You can leave this page safely — your ticket will appear in My bookings. Please don’t pay again.",
+          "मेरी बुकिंग में स्थिति देखें। दोबारा भुगतान न करें।",
+        )}
+      </p>
+      <Link
+        className="rb-link-cta"
+        href={"/help?bookingNumber=" + encodeURIComponent(trip.bookingNumber)}
+      >
+        {t("Need help?", "सहायता चाहिए?")}
+      </Link>
+    </section>
+  );
+}
+
+function RefundTimelineCard({
+  refund,
+  t,
+}: {
+  refund: NonNullable<z.infer<typeof booking>["refunds"]>[number];
+  t: (en: string, hi: string) => string;
+}) {
+  const isWallet = refund.destination === "WALLET";
+  const isCompleted = refund.status === "COMPLETED";
+  const isFailed = refund.status === "FAILED";
+  const isProcessing = refund.status === "PROCESSING";
+
+  const steps = [
+    { label: t("Requested", "अनुरोधित"), state: "done" },
+    {
+      label: isWallet
+        ? t("Wallet credit", "वॉलेट क्रेडिट")
+        : t("Cashfree reversal", "Cashfree वापसी"),
+      state: isCompleted
+        ? "done"
+        : isFailed
+          ? "failed"
+          : isProcessing
+            ? "active"
+            : "pending",
+    },
+    {
+      label: isCompleted
+        ? t("Settled", "पूर्ण")
+        : isFailed
+          ? t("Action needed", "सहायता चाहिए")
+          : t("Credited", "खाते में जमा"),
+      state: isCompleted ? "done" : isFailed ? "failed" : "pending",
+    },
+  ];
+
+  return (
+    <div className="ab-refund-card">
+      <div className="rb-refund-row">
+        <div>
+          <strong>{fare(refund.amount)}</strong>
+          <small className="muted">
+            {isWallet
+              ? t("AiBus Wallet (Instant)", "AiBus वॉलेट (तुरंत)")
+              : t(
+                  "Original payment mode via Cashfree",
+                  "Cashfree मूल भुगतान माध्यम",
+                )}
+          </small>
+        </div>
+        <span className="status-pill" data-status={refund.status}>
+          {statusLabel(refund.status)}
+        </span>
+      </div>
+      <ol className="ab-refund-steps">
+        {steps.map((step) => (
+          <li key={step.label} className={step.state}>
+            <span className="ab-refund-dot" aria-hidden />
+            <span>{step.label}</span>
+          </li>
+        ))}
+      </ol>
+      <div className="ab-refund-meta">
+        {refund.gatewayRefundId && (
+          <small className="muted">
+            Ref ID: <code>{refund.gatewayRefundId}</code>
+          </small>
+        )}
+        <small className="muted">
+          {isCompleted && refund.completedAt
+            ? `${t("Settled", "जमा")}: ${formatTimestamp(refund.completedAt)}`
+            : isWallet
+              ? t(
+                  "Credited instantly on cancellation",
+                  "रद्द होने पर तुरंत वॉलेट में जमा",
+                )
+              : t(
+                  "UPI settles in 2–4 hrs; cards/netbanking in 3–5 business days",
+                  "UPI में 2–4 घंटे; कार्ड/नेटबैंकिंग में 3–5 कार्यदिवस",
+                )}
+        </small>
+      </div>
+    </div>
+  );
+}
+
 function CancelTrip({
   trip,
   onDone,
@@ -349,6 +598,7 @@ function CancelTrip({
   onDone: () => void;
 }) {
   const t = useText();
+  const showToast = useToast((s) => s.show);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("Change of travel plans");
   const [refundToWallet, setRefundToWallet] = useState(false);
@@ -376,6 +626,9 @@ function CancelTrip({
   )
     return null;
 
+  const onlyWalletPaid =
+    Number(trip.walletAmount ?? 0) >= Number(trip.totalFare);
+
   async function confirmCancel() {
     setCancelling(true);
     setCancelError(undefined);
@@ -389,11 +642,23 @@ function CancelTrip({
             : undefined,
         body: {
           reason: reason.trim() || undefined,
-          refundToWallet,
+          refundToWallet: onlyWalletPaid ? true : refundToWallet,
         },
       });
       setDone(result.cancellation.status);
       setOpen(false);
+      showToast(
+        result.walletCredited
+          ? t(
+              "Ticket cancelled & refunded instantly to AiBus Wallet!",
+              "टिकट रद्द हुआ और वॉलेट में तुरंत रिफंड हो गया!",
+            )
+          : t(
+              "Ticket cancelled. Refund initiated via Cashfree.",
+              "टिकट रद्द हुआ। Cashfree से रिफंड शुरू हो गया।",
+            ),
+        "success",
+      );
       onDone();
     } catch (error) {
       setCancelError(error);
@@ -481,10 +746,11 @@ function CancelTrip({
                 </div>
               ) : (
                 <p className="notice error">
-                  {t(
-                    "This ticket cannot be cancelled online.",
-                    "यह टिकट ऑनलाइन रद्द नहीं किया जा सकता।",
-                  )}
+                  {quote.data.Message ||
+                    t(
+                      "This ticket cannot be cancelled online.",
+                      "यह टिकट ऑनलाइन रद्द नहीं किया जा सकता।",
+                    )}
                 </p>
               ))}
             <label>
@@ -495,16 +761,69 @@ function CancelTrip({
                 maxLength={250}
               />
             </label>
-            <label className="rb-gst-toggle">
-              <input
-                type="checkbox"
-                checked={refundToWallet}
-                onChange={(e) => setRefundToWallet(e.target.checked)}
-              />
-              <span>
-                {t("Instant refund to AiBus Wallet", "AiBus वॉलेट में तुरंत रिफंड")}
-              </span>
-            </label>
+            {!onlyWalletPaid && (
+              <fieldset className="ab-refund-mode-fieldset">
+                <legend>
+                  {t("Where should we send your refund?", "रिफंड कहाँ भेजें?")}
+                </legend>
+                <label
+                  className={
+                    !refundToWallet
+                      ? "ab-refund-option active"
+                      : "ab-refund-option"
+                  }
+                >
+                  <input
+                    type="radio"
+                    name="refund-destination"
+                    checked={!refundToWallet}
+                    onChange={() => setRefundToWallet(false)}
+                  />
+                  <div>
+                    <strong>
+                      {t(
+                        "Original payment source (Cashfree)",
+                        "मूल भुगतान माध्यम (Cashfree)",
+                      )}
+                    </strong>
+                    <small className="muted">
+                      {t(
+                        "UPI in 2–4 hrs · Cards/Netbanking in 3–5 business days",
+                        "UPI 2–4 घंटे · कार्ड 3–5 दिन",
+                      )}
+                    </small>
+                  </div>
+                </label>
+                <label
+                  className={
+                    refundToWallet
+                      ? "ab-refund-option active"
+                      : "ab-refund-option"
+                  }
+                >
+                  <input
+                    type="radio"
+                    name="refund-destination"
+                    checked={refundToWallet}
+                    onChange={() => setRefundToWallet(true)}
+                  />
+                  <div>
+                    <strong>
+                      {t(
+                        "Instant refund to AiBus Wallet",
+                        "AiBus वॉलेट में तुरंत रिफंड",
+                      )}
+                    </strong>
+                    <small className="muted">
+                      {t(
+                        "Available immediately for your next bus booking",
+                        "अगली बुकिंग के लिए तुरंत उपलब्ध",
+                      )}
+                    </small>
+                  </div>
+                </label>
+              </fieldset>
+            )}
             {Boolean(cancelError) && <Problem error={cancelError} />}
             <div className="two-cols">
               <Dialog.Close asChild>
@@ -544,13 +863,17 @@ export function BookingDetail({ id }: { id: string }) {
   const showToast = useToast((s) => s.show);
   const client = useQueryClient();
   const params = useSearchParams();
+  const fromLiveRedirect = params.get("live") === "1";
   const [view, setView] = useState(
     params.get("view") === "boarding" ? "boarding" : "ticket",
   );
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfError, setPdfError] = useState<string>();
   const [emailBusy, setEmailBusy] = useState(false);
+  const [customEmailOpen, setCustomEmailOpen] = useState(false);
+  const [recipientEmail, setRecipientEmail] = useState("");
   const [resumeBusy, setResumeBusy] = useState(false);
+  const [verifyBusy, setVerifyBusy] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const query = useQuery({
@@ -604,14 +927,17 @@ export function BookingDetail({ id }: { id: string }) {
     trip.status === "PAYMENT_SUCCESS" ||
     trip.status === "BOOKING_REQUESTED" ||
     trip.status === "BOOKING_UNKNOWN";
-  const pendingRazorpay = trip.payments?.find(
+  const pendingCashfree = trip.payments?.find(
     (p) =>
-      p.gateway === "RAZORPAY" && p.gatewayOrderId && p.status === "PENDING",
+      p.gateway === "CASHFREE" && p.gatewayOrderId && p.status === "PENDING",
   );
   const canResumePayment =
     !query.isError &&
     trip.status === "PAYMENT_PENDING" &&
-    Boolean(pendingRazorpay?.gatewayOrderId);
+    Boolean(pendingCashfree?.gatewayOrderId);
+  const walletUsed = Number(trip.walletAmount ?? 0);
+  const cashfreePaid = Math.max(0, Number(trip.totalFare) - walletUsed);
+  const policyList = trip.cancellationPolicy ?? [];
 
   async function downloadTicket() {
     setPdfBusy(true);
@@ -625,14 +951,60 @@ export function BookingDetail({ id }: { id: string }) {
     }
   }
 
+  async function checkPaymentStatusNow() {
+    if (!pendingCashfree?.gatewayOrderId) return;
+    setVerifyBusy(true);
+    try {
+      const result = await verifyBookingPayment(
+        {
+          bookingId: trip.id,
+          merchantTxnId: pendingCashfree.merchantTxnId,
+          gatewayOrderId: pendingCashfree.gatewayOrderId,
+        },
+        { maxAttempts: 2, intervalMs: 1200 },
+      );
+      void client.invalidateQueries({ queryKey: ["session", "booking", id] });
+      if (result.status === "SUCCESS") {
+        showToast(
+          t(
+            "Payment verified! Confirming seats automatically…",
+            "भुगतान सत्यापित! सीटें कन्फर्म हो रही हैं…",
+          ),
+          "success",
+        );
+      } else if (result.status === "FAILED") {
+        showToast(
+          t("Payment failed or expired.", "भुगतान विफल या समाप्त हो गया।"),
+          "info",
+        );
+      } else {
+        showToast(
+          t(
+            "Still waiting for Cashfree confirmation.",
+            "Cashfree पुष्टि की प्रतीक्षा है।",
+          ),
+          "info",
+        );
+      }
+      void query.refetch();
+    } catch {
+      showToast(
+        t("Could not verify payment right now.", "भुगतान की जाँच नहीं हो सकी।"),
+        "info",
+      );
+    } finally {
+      setVerifyBusy(false);
+    }
+  }
+
   async function resumePayment() {
-    if (!pendingRazorpay?.gatewayOrderId) return;
+    if (!pendingCashfree?.gatewayOrderId) return;
     setResumeBusy(true);
     try {
       const intent = await resumePaymentIntent({
         bookingId: trip.id,
-        merchantTxnId: pendingRazorpay.merchantTxnId,
-        gatewayOrderId: pendingRazorpay.gatewayOrderId,
+        merchantTxnId: pendingCashfree.merchantTxnId,
+        gatewayOrderId: pendingCashfree.gatewayOrderId,
       });
       if (!intent) {
         throw new Error(
@@ -642,70 +1014,62 @@ export function BookingDetail({ id }: { id: string }) {
           ),
         );
       }
-      await openCheckout(
-        intent,
-        async (receipt) => {
-          try {
-            const result = await verifyReceipt(
-              {
-                booking: trip,
-                paymentIntent: intent,
-                confirmed: false,
-                expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
-              },
-              receipt,
-            );
-            if (result.status !== "SUCCESS") {
-              showToast(
-                t("Checking payment status…", "भुगतान की जाँच जारी है…"),
-                "info",
-              );
-              void query.refetch();
-              return;
-            }
-            showToast(
-              t(
-                "Payment received! Confirming your ticket automatically…",
-                "भुगतान प्राप्त! टिकट की पुष्टि हो रही है…",
-              ),
-              "success",
-            );
-            await client.invalidateQueries({
-              queryKey: ["session", "booking", id],
-            });
-          } catch {
-            showToast(
-              t(
-                "Checking payment status automatically…",
-                "भुगतान की स्थिति स्वतः जाँची जा रही है…",
-              ),
-              "info",
-            );
-            void query.refetch();
-          } finally {
-            setResumeBusy(false);
-          }
+      const outcome = await openCashfreeCheckout(intent, {
+        kind: "booking",
+        bookingId: trip.id,
+      });
+      if (outcome.outcome === "redirected") {
+        showToast(
+          t(
+            "Completing payment with Cashfree…",
+            "Cashfree पर भुगतान पूरा हो रहा है…",
+          ),
+          "info",
+        );
+        return;
+      }
+      if (outcome.outcome === "error") {
+        showToast(
+          outcome.message ||
+            t("Payment failed. You can retry.", "भुगतान विफल हुआ। पुनः प्रयास करें।"),
+          "info",
+        );
+        void query.refetch();
+        return;
+      }
+      const result = await verifyBookingPayment(
+        {
+          bookingId: trip.id,
+          merchantTxnId: intent.merchantTxnId,
+          gatewayOrderId: intent.gatewayOrderId,
         },
-        () => {
-          setResumeBusy(false);
-          showToast(
-            t("Checkout closed before completing payment.", "चेकआउट बंद हो गया।"),
-            "info",
-          );
-          void query.refetch();
-        },
-        (failure) => {
-          showToast(
-            failure.description ||
-              t(
-                "Payment failed. You can retry.",
-                "भुगतान विफल हुआ। पुनः प्रयास करें।",
-              ),
-            "info",
-          );
-          void query.refetch();
-        },
+        outcome.outcome === "completed"
+          ? { maxAttempts: 12, intervalMs: 2500 }
+          : { maxAttempts: 2, intervalMs: 1200 },
       );
+      if (result.status !== "SUCCESS") {
+        showToast(
+          outcome.outcome === "dismissed"
+            ? t(
+                "Checkout closed before completing payment.",
+                "चेकआउट बंद हो गया।",
+              )
+            : t("Checking payment status…", "भुगतान की जाँच जारी है…"),
+          "info",
+        );
+        void query.refetch();
+        return;
+      }
+      showToast(
+        t(
+          "Payment received! Confirming your ticket automatically…",
+          "भुगतान प्राप्त! टिकट की पुष्टि हो रही है…",
+        ),
+        "success",
+      );
+      await client.invalidateQueries({
+        queryKey: ["session", "booking", id],
+      });
     } catch (error) {
       showToast(
         error instanceof Error
@@ -713,20 +1077,22 @@ export function BookingDetail({ id }: { id: string }) {
           : t("Could not resume payment.", "भुगतान पुनः शुरू नहीं हो सका।"),
         "info",
       );
+    } finally {
       setResumeBusy(false);
     }
   }
 
-  async function resendEmail() {
+  async function resendEmail(customTarget?: string) {
     setEmailBusy(true);
     try {
+      const target = customTarget?.trim() || undefined;
       const res = await api(
         `tickets/booking/${trip.id}/resend`,
         resendTicketResult,
         {
           method: "POST",
           session: true,
-          body: {},
+          body: target ? { email: target } : {},
         },
       );
       showToast(
@@ -736,14 +1102,17 @@ export function BookingDetail({ id }: { id: string }) {
               `टिकट ${res.recipient} पर भेजा गया`,
             )
           : t(
-              "Email skipped (add a real email on profile)",
+              "Email skipped (enter a valid email recipient)",
               "ईमेल नहीं भेजा जा सका",
             ),
         res.sent ? "success" : "info",
       );
-    } catch {
+      if (res.sent) setCustomEmailOpen(false);
+    } catch (error) {
       showToast(
-        t("Could not send email right now.", "ईमेल नहीं भेजा जा सका।"),
+        error instanceof ApiError
+          ? error.message
+          : t("Could not send email right now.", "ईमेल नहीं भेजा जा सका।"),
         "info",
       );
     } finally {
@@ -789,13 +1158,7 @@ export function BookingDetail({ id }: { id: string }) {
       <div className="rb-bp-stub stack">
         <div>
           <strong>{trip.operatorName}</strong>
-          <p className="muted">
-            {trip.busType
-              .replaceAll("_", " ")
-              .toLowerCase()
-              .replace(/\b[a-z]/g, (c) => c.toUpperCase())
-              .replace(/\bAc\b/g, "AC")}
-          </p>
+          <p className="muted">{formatBusType(trip.busType)}</p>
         </div>
         {!trip.passengers?.length && !!trip.seats?.length && (
           <div className="rb-chip-wrap">
@@ -865,17 +1228,54 @@ export function BookingDetail({ id }: { id: string }) {
           </div>
         )}
 
+        {(trip.contactEmail || trip.contactPhone) && (
+          <div className="ab-bp-contact-row">
+            <small className="muted">
+              {t("Booking contact", "संपर्क विवरण")}
+            </small>
+            <small>
+              {[trip.contactEmail, trip.contactPhone]
+                .filter(Boolean)
+                .join(" · ")}
+            </small>
+          </div>
+        )}
+
         <div className="rb-fare-summary-box">
+          {Number(trip.baseFare ?? 0) > 0 && (
+            <div className="rb-fare-line">
+              <span>{t("Base fare", "मूल किराया")}</span>
+              <span>{fare(trip.baseFare ?? 0)}</span>
+            </div>
+          )}
+          {Number(trip.serviceTax ?? 0) > 0 && (
+            <div className="rb-fare-line">
+              <span>{t("Taxes & operator GST", "कर और जीएसटी")}</span>
+              <span>{fare(trip.serviceTax ?? 0)}</span>
+            </div>
+          )}
+          {Number(trip.convenienceFee ?? 0) > 0 && (
+            <div className="rb-fare-line">
+              <span>{t("Convenience fee", "सुविधा शुल्क")}</span>
+              <span>{fare(trip.convenienceFee ?? 0)}</span>
+            </div>
+          )}
           {Number(trip.discountAmount ?? 0) > 0 && (
             <div className="rb-fare-line green">
               <span>{t("Coupon savings", "कूपन बचत")}</span>
               <span>-{fare(trip.discountAmount ?? 0)}</span>
             </div>
           )}
-          {Number(trip.walletAmount ?? 0) > 0 && (
+          {walletUsed > 0 && (
             <div className="rb-fare-line">
-              <span>{t("Paid via Wallet", "वॉलेट भुगतान")}</span>
-              <span>{fare(trip.walletAmount ?? 0)}</span>
+              <span>{t("Paid via AiBus Wallet", "AiBus वॉलेट से भुगतान")}</span>
+              <span>{fare(walletUsed)}</span>
+            </div>
+          )}
+          {cashfreePaid > 0 && (
+            <div className="rb-fare-line">
+              <span>{t("Paid via Cashfree", "Cashfree से भुगतान")}</span>
+              <span>{fare(cashfreePaid)}</span>
             </div>
           )}
           <div className="rb-fare-line total">
@@ -918,58 +1318,88 @@ export function BookingDetail({ id }: { id: string }) {
       {query.isError && (
         <Problem error={query.error} retry={() => void query.refetch()} />
       )}
+
+      {fromLiveRedirect && trip.status === "CONFIRMED" && (
+        <section className="ab-confirmed-banner trip-enter" role="status">
+          <span className="ab-confirmed-icon" aria-hidden>
+            <CheckCircle2 size={22} />
+          </span>
+          <div>
+            <strong>
+              {t(
+                "Booking confirmed! Your e-ticket is ready.",
+                "बुकिंग कन्फर्म हो गई! आपका ई-टिकट तैयार है।",
+              )}
+            </strong>
+            <p className="muted">
+              {pnr
+                ? t(
+                    `PNR ${pnr} issued. Show this digital boarding pass or PDF while boarding.`,
+                    `PNR ${pnr} जारी। बोर्डिंग के समय यह डिजिटल पास या पीडीएफ दिखाएँ।`,
+                  )
+                : t(
+                    "Show this digital boarding pass or PDF while boarding.",
+                    "बोर्डिंग के समय यह डिजिटल पास या पीडीएफ दिखाएँ।",
+                  )}
+            </p>
+          </div>
+        </section>
+      )}
+
       {isConfirming && (
-        <section className="pass-confirm trip-enter" role="status">
-          <div className="pass-ring" aria-hidden />
-          <h2>{t("Confirming your booking…", "बुकिंग की पुष्टि हो रही है…")}</h2>
-          <p>{t("We’ve received your payment", "भुगतान प्राप्त हुआ")}</p>
-          <small className="muted">
-            {trip.bookingNumber} ·{" "}
-            {live.connected
-              ? t("Live updates active", "लाइव अपडेट सक्रिय")
-              : t("Checking automatically", "स्वतः जाँच जारी है")}
-          </small>
-          <p>
-            {t(
-              "You can return to My bookings later. Please don’t pay again.",
-              "मेरी बुकिंग में स्थिति देखें। दोबारा भुगतान न करें।",
-            )}
-          </p>
-          <Link
-            className="rb-link-cta"
-            href={
-              "/help?bookingNumber=" + encodeURIComponent(trip.bookingNumber)
-            }
-          >
-            {t("Need help?", "सहायता चाहिए?")}
+        <ConfirmationTracker trip={trip} liveConnected={live.connected} />
+      )}
+
+      {trip.status === "PAYMENT_FAILED" && (
+        <section
+          className="rb-live-confirm-banner rb-failed-banner"
+          role="alert"
+        >
+          <div>
+            <strong>
+              {t("Payment failed or expired", "भुगतान विफल या समाप्त")}
+            </strong>
+            <p className="muted">
+              {t(
+                "Check any bank/UPI debit before booking fresh seats on this route.",
+                "इस रूट पर नई सीट बुक करने से पहले किसी भी डेबिट की जाँच करें।",
+              )}
+            </p>
+          </div>
+          <Link href="/" className="button primary pill-btn">
+            {t("Search buses again", "फिर से बस खोजें")}
+            <ArrowRight size={15} aria-hidden />
           </Link>
         </section>
       )}
 
-      {trip.status === "PAYMENT_FAILED" && (
-        <p className="notice error" role="alert">
-          {t(
-            "Payment failed. Check any debit before booking again.",
-            "भुगतान विफल हुआ। दोबारा बुक करने से पहले खाते की जाँच करें।",
-          )}
-        </p>
-      )}
       {trip.status === "HOLD_EXPIRED" && (
-        <p className="notice">
-          {t(
-            "The seat hold expired. Check any debit before choosing new seats.",
-            "सीट होल्ड समाप्त हुआ। नई सीट चुनने से पहले भुगतान जाँचें।",
-          )}
-        </p>
+        <section className="rb-live-confirm-banner" role="status">
+          <div>
+            <strong>{t("Seat hold expired", "सीट होल्ड समाप्त")}</strong>
+            <p className="muted">
+              {t(
+                "Your temporary seat reservation timed out before payment settled. Search again to pick seats.",
+                "भुगतान से पहले सीट होल्ड समय समाप्त हो गया। नई सीट चुनने के लिए फिर से खोजें।",
+              )}
+            </p>
+          </div>
+          <Link href="/" className="button primary pill-btn">
+            {t("Book new seats", "नई सीट बुक करें")}
+            <ArrowRight size={15} aria-hidden />
+          </Link>
+        </section>
       )}
-      {trip.status === "PAYMENT_PENDING" && (
+
+      {trip.status === "PAYMENT_PENDING" && !canResumePayment && (
         <p className="notice" role="status">
           {t(
-            "Checking payment. If debited, wait for confirmation before paying again.",
-            "भुगतान जाँच जारी है। पैसे कटने पर दोबारा भुगतान न करें।",
+            "Checking payment with Cashfree. If debited, wait for confirmation before paying again.",
+            "Cashfree से भुगतान की जाँच जारी है। पैसे कटने पर दोबारा भुगतान न करें।",
           )}
         </p>
       )}
+
       {canResumePayment && (
         <section
           className="rb-live-confirm-banner rb-resume-banner"
@@ -977,26 +1407,42 @@ export function BookingDetail({ id }: { id: string }) {
         >
           <div>
             <strong>
-              {t("Resume the original order", "मूल भुगतान जारी रखें")}
+              {t(
+                "Complete or verify your Cashfree payment",
+                "अपना Cashfree भुगतान पूरा या सत्यापित करें",
+              )}
             </strong>
             <p className="muted">
               {t(
-                "Continue only if you haven’t already paid.",
-                "यदि आपने पहले भुगतान नहीं किया है तभी जारी रखें।",
+                "If you already approved UPI/payment, tap Verify now. Otherwise resume checkout.",
+                "यदि आपने UPI से भुगतान कर दिया है तो अभी सत्यापित करें, अन्यथा चेकआउट पूरा करें।",
               )}
             </p>
           </div>
-          <button
-            type="button"
-            className="button primary pill-btn"
-            disabled={resumeBusy || query.isFetching}
-            onClick={() => void resumePayment()}
-          >
-            <ShieldCheck size={16} aria-hidden />
-            {resumeBusy
-              ? t("Opening checkout…", "चेकआउट खुल रहा है…")
-              : t("Complete payment", "भुगतान पूरा करें")}
-          </button>
+          <div className="ab-resume-actions">
+            <button
+              type="button"
+              className="button secondary pill-btn"
+              disabled={verifyBusy || resumeBusy}
+              onClick={() => void checkPaymentStatusNow()}
+            >
+              <Clock size={15} aria-hidden />
+              {verifyBusy
+                ? t("Checking…", "जाँच रहे हैं…")
+                : t("Verify payment", "भुगतान जाँचें")}
+            </button>
+            <button
+              type="button"
+              className="button primary pill-btn"
+              disabled={resumeBusy || verifyBusy || query.isFetching}
+              onClick={() => void resumePayment()}
+            >
+              <ShieldCheck size={16} aria-hidden />
+              {resumeBusy
+                ? t("Opening checkout…", "चेकआउट खुल रहा है…")
+                : t("Pay via Cashfree", "Cashfree से भुगतान करें")}
+            </button>
+          </div>
         </section>
       )}
 
@@ -1005,18 +1451,20 @@ export function BookingDetail({ id }: { id: string }) {
           className="rb-live-confirm-banner rb-failed-banner"
           role="alert"
         >
-          <strong>
-            {t(
-              "Booking could not be confirmed by the operator",
-              "ऑपरेटर द्वारा बुकिंग की पुष्टि नहीं हो सकी",
-            )}
-          </strong>
-          <p className="muted">
-            {t(
-              "Any captured amount is automatically queued for full refund to your original payment method or AiBus Wallet.",
-              "प्राप्त राशि स्वतः आपके मूल भुगतान माध्यम या वॉलेट में वापस की जा रही है।",
-            )}
-          </p>
+          <div>
+            <strong>
+              {t(
+                "Booking could not be confirmed by the operator",
+                "ऑपरेटर द्वारा बुकिंग की पुष्टि नहीं हो सकी",
+              )}
+            </strong>
+            <p className="muted">
+              {t(
+                "Any captured amount is automatically queued for full refund to your original payment method or AiBus Wallet.",
+                "प्राप्त राशि स्वतः आपके मूल भुगतान माध्यम या वॉलेट में वापस की जा रही है।",
+              )}
+            </p>
+          </div>
         </section>
       )}
 
@@ -1028,6 +1476,7 @@ export function BookingDetail({ id }: { id: string }) {
           )}
         </p>
       )}
+
       {!isConfirming && (
         <>
           <div
@@ -1036,9 +1485,9 @@ export function BookingDetail({ id }: { id: string }) {
             aria-label={t("Trip information", "यात्रा जानकारी")}
           >
             {[
-              ["ticket", t("Ticket details", "टिकट विवरण")],
-              ["updates", t("Updates", "अपडेट")],
-              ["boarding", t("Boarding point", "बोर्डिंग पॉइंट")],
+              ["ticket", t("Ticket & receipt", "टिकट और रसीद")],
+              ["boarding", t("Boarding & dropping", "बोर्डिंग और ड्रॉपिंग")],
+              ["updates", t("Status & timeline", "स्थिति और टाइमलाइन")],
             ].map(([key, label]) => (
               <button
                 type="button"
@@ -1051,12 +1500,30 @@ export function BookingDetail({ id }: { id: string }) {
               </button>
             ))}
           </div>
+
           {view === "boarding" ? (
             <Boarding trip={trip} />
           ) : view === "updates" ? (
             <section className="panel padded stack trip-enter">
               <h2>{trip.operatorName}</h2>
-              <strong>{statusLabel(trip.status)}</strong>
+              <div className="ab-status-row">
+                <strong>{t("Booking status", "बुकिंग स्थिति")}</strong>
+                <span className="status-pill" data-status={trip.status}>
+                  {statusLabel(trip.status)}
+                </span>
+              </div>
+              {trip.createdAt && (
+                <small className="muted">
+                  {t("Booked", "बुक किया गया")}:{" "}
+                  {formatTimestamp(trip.createdAt)}
+                  {trip.confirmedAt
+                    ? ` · ${t("Confirmed", "कन्फर्म")}: ${formatTimestamp(trip.confirmedAt)}`
+                    : ""}
+                  {trip.cancelledAt
+                    ? ` · ${t("Cancelled", "रद्द")}: ${formatTimestamp(trip.cancelledAt)}`
+                    : ""}
+                </small>
+              )}
               {needsUpdates(trip) && (
                 <p>
                   {t(
@@ -1066,24 +1533,52 @@ export function BookingDetail({ id }: { id: string }) {
                 </p>
               )}
               {trip.status === "CONFIRMED" && (
-                <p>
+                <p className="muted">
                   {t(
-                    "Live vehicle location is unavailable for this booking.",
-                    "इस बुकिंग के लिए लाइव लोकेशन उपलब्ध नहीं है।",
+                    "GPS tracking link activates closer to departure when enabled by the operator.",
+                    "ऑपरेटर द्वारा सक्रिय होने पर प्रस्थान के समय लाइव ट्रैकिंग उपलब्ध होती है।",
                   )}
                 </p>
               )}
-              {trip.refunds?.map((r) => (
-                <p key={r.id}>
-                  {fare(r.amount)} · {statusLabel(r.status)}
-                </p>
-              ))}
+              {!!trip.refunds?.length && (
+                <div className="stack">
+                  <h3>{t("Refund updates", "रिफंड अपडेट")}</h3>
+                  {trip.refunds.map((refund) => (
+                    <RefundTimelineCard key={refund.id} refund={refund} t={t} />
+                  ))}
+                </div>
+              )}
             </section>
           ) : (
             <div className="rb-ticket-detail-grid trip-enter">
-              {/* Left: RedBus Boarding-Pass Card */}
-              {pass}
-              {/* Right: Actions, Refunds, Cancellation, Help */}
+              {/* Left: Boarding-Pass Card + Policy */}
+              <div className="stack">
+                {pass}
+
+                {policyList.length > 0 && (
+                  <section className="panel padded stack ab-policy-panel">
+                    <h3>
+                      {t("Operator cancellation policy", "ऑपरेटर रद्दीकरण नीति")}
+                    </h3>
+                    <div className="ab-policy-table">
+                      {policyList.map((rule, index) => (
+                        <div key={index} className="ab-policy-row">
+                          <span>{formatCancellationWindow(rule, t)}</span>
+                          <strong>
+                            {rule.Pct !== undefined
+                              ? `${rule.Pct}% ${t("deduction", "कटौती")}`
+                              : rule.Amt !== undefined
+                                ? `${fare(rule.Amt)} ${t("fee", "शुल्क")}`
+                                : t("As per operator", "ऑपरेटर नियम")}
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+
+              {/* Right: Actions, Payment Receipt, Refunds, Cancellation, Help */}
               <div className="stack">
                 <section className="panel padded stack">
                   <h3>{t("Ticket actions", "टिकट कार्रवाई")}</h3>
@@ -1101,13 +1596,15 @@ export function BookingDetail({ id }: { id: string }) {
                             onClick={downloadTicket}
                           >
                             <Download size={16} aria-hidden />
-                            {t("Download ticket", "टिकट डाउनलोड करें")}
+                            {pdfBusy
+                              ? t("Preparing PDF…", "पीडीएफ बन रही है…")
+                              : t("Download PDF ticket", "पीडीएफ टिकट डाउनलोड")}
                           </button>
                           <button
                             type="button"
                             className="button secondary pill-btn"
                             disabled={emailBusy}
-                            onClick={resendEmail}
+                            onClick={() => void resendEmail()}
                           >
                             <Mail size={16} aria-hidden />
                             {emailBusy
@@ -1126,7 +1623,7 @@ export function BookingDetail({ id }: { id: string }) {
                           disabled={pdfBusy}
                           onClick={downloadTicket}
                         >
-                          <Download size={16} />
+                          <Download size={16} aria-hidden />
                           {t(
                             "Download ticket record",
                             "टिकट रिकॉर्ड डाउनलोड करें",
@@ -1141,12 +1638,146 @@ export function BookingDetail({ id }: { id: string }) {
                       {t("Need help?", "सहायता चाहिए?")}
                     </Link>
                   </div>
+
+                  {!query.isError &&
+                    trip.status === "CONFIRMED" &&
+                    ticketNo &&
+                    pnr && (
+                      <div className="ab-custom-email-wrap">
+                        {!customEmailOpen ? (
+                          <button
+                            type="button"
+                            className="ab-link-inline"
+                            onClick={() => {
+                              setRecipientEmail(trip.contactEmail ?? "");
+                              setCustomEmailOpen(true);
+                            }}
+                          >
+                            <Sparkles size={13} aria-hidden />
+                            {t(
+                              "Send to a different email address",
+                              "किसी अन्य ईमेल पर भेजें",
+                            )}
+                          </button>
+                        ) : (
+                          <form
+                            className="ab-inline-email-form"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void resendEmail(recipientEmail);
+                            }}
+                          >
+                            <input
+                              type="email"
+                              required
+                              placeholder="name@example.com"
+                              value={recipientEmail}
+                              onChange={(e) =>
+                                setRecipientEmail(e.target.value)
+                              }
+                              aria-label={t("Recipient email", "ईमेल पता")}
+                            />
+                            <button
+                              type="submit"
+                              className="button primary pill-btn"
+                              disabled={emailBusy}
+                            >
+                              {t("Send", "भेजें")}
+                            </button>
+                            <button
+                              type="button"
+                              className="button secondary pill-btn"
+                              onClick={() => setCustomEmailOpen(false)}
+                            >
+                              {t("Cancel", "बंद")}
+                            </button>
+                          </form>
+                        )}
+                      </div>
+                    )}
+
                   {pdfError && (
                     <p className="field-error" role="alert">
                       {pdfError}
                     </p>
                   )}
                 </section>
+
+                {(!!trip.payments?.length || walletUsed > 0) && (
+                  <section className="panel padded stack ab-receipt-card">
+                    <div className="ab-receipt-head">
+                      <h3>
+                        <ReceiptText size={16} aria-hidden />
+                        {t("Payment receipt", "भुगतान रसीद")}
+                      </h3>
+                      <span className="muted">Cashfree · Wallet</span>
+                    </div>
+                    {walletUsed > 0 && (
+                      <div className="ab-payment-item">
+                        <div>
+                          <strong>
+                            <Wallet size={14} aria-hidden />{" "}
+                            {t("AiBus Wallet", "AiBus वॉलेट")}
+                          </strong>
+                          <small className="muted">
+                            {t("Instant wallet deduction", "तुरंत वॉलेट भुगतान")}
+                          </small>
+                        </div>
+                        <div className="ab-payment-right">
+                          <strong>{fare(walletUsed)}</strong>
+                          <span className="status-pill" data-status="SUCCESS">
+                            {t("settled", "पूर्ण")}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                    {trip.payments?.map((pay) => (
+                      <div key={pay.id} className="ab-payment-item">
+                        <div>
+                          <strong>
+                            <CreditCard size={14} aria-hidden />{" "}
+                            {pay.gateway === "CASHFREE"
+                              ? "Cashfree"
+                              : pay.gateway}
+                            {pay.paymentMethod ? ` (${pay.paymentMethod})` : ""}
+                          </strong>
+                          <small className="muted">
+                            Order: <code>{pay.merchantTxnId}</code>
+                            <button
+                              type="button"
+                              className="ab-copy-mini"
+                              onClick={() =>
+                                copyValue("Order ID", pay.merchantTxnId)
+                              }
+                              aria-label="Copy transaction ID"
+                            >
+                              {copiedField === "Order ID" ? (
+                                <Check size={12} />
+                              ) : (
+                                <Copy size={12} />
+                              )}
+                            </button>
+                          </small>
+                          {pay.gatewayPaymentId && (
+                            <small className="muted">
+                              Ref: {pay.gatewayPaymentId}
+                              {pay.webhookVerified ? " · Verified" : ""}
+                            </small>
+                          )}
+                        </div>
+                        <div className="ab-payment-right">
+                          <strong>{fare(pay.amount)}</strong>
+                          <span
+                            className="status-pill"
+                            data-status={pay.status}
+                          >
+                            {statusLabel(pay.status)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </section>
+                )}
 
                 {!!trip.cancellations?.length && (
                   <section className="panel padded stack">
@@ -1175,22 +1806,13 @@ export function BookingDetail({ id }: { id: string }) {
 
                 {!!trip.refunds?.length && (
                   <section className="panel padded stack">
-                    <h3>{t("Refunds", "रिफंड")}</h3>
+                    <h3>{t("Refund tracker", "रिफंड ट्रैकर")}</h3>
                     {trip.refunds.map((refund) => (
-                      <div key={refund.id} className="rb-refund-row">
-                        <div>
-                          <strong>{fare(refund.amount)}</strong>
-                          <small className="muted">
-                            {refund.destination.replace(/_/g, " ")}
-                          </small>
-                        </div>
-                        <span
-                          className="status-pill"
-                          data-status={refund.status}
-                        >
-                          {statusLabel(refund.status)}
-                        </span>
-                      </div>
+                      <RefundTimelineCard
+                        key={refund.id}
+                        refund={refund}
+                        t={t}
+                      />
                     ))}
                   </section>
                 )}

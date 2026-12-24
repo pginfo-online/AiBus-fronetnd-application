@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { backendUrl, operation } from "@/src/api/operations";
-import { checkout, hold } from "@/src/api/contracts";
+import { checkout, hold, walletTopupIntent } from "@/src/api/contracts";
 import {
   daysAhead,
   departureTime,
@@ -13,8 +13,13 @@ import {
 describe("API trust boundary", () => {
   it("allows verified operations only on their registered methods", () => {
     expect(operation("GET", "buses/104/chart")).toBe("public");
+    expect(operation("GET", "search/bus")).toBe("public");
+    expect(operation("GET", "offers/SAVE20")).toBe("public");
     expect(operation("POST", "auth/otp/verify")).toBe("session");
+    expect(operation("POST", "auth/login")).toBe("session");
+    expect(operation("POST", "auth/register")).toBe("session");
     expect(operation("POST", "bookings/checkout-session")).toBe("private");
+    expect(operation("POST", "payments/resume")).toBe("private");
     expect(operation("GET", "users/wallet")).toBe("private");
     expect(operation("POST", "coupons/validate")).toBe("optional");
     expect(
@@ -27,6 +32,7 @@ describe("API trust boundary", () => {
       "admin",
       "agents/profile",
       "buses/../chart",
+      "payments/webhook/cashfree",
       "payments/webhook/razorpay",
       "bookings/123",
     ]) {
@@ -34,6 +40,7 @@ describe("API trust boundary", () => {
       expect(operation("POST", path)).toBeNull();
     }
   });
+
   it("requires a trusted versioned API base", () => {
     expect(backendUrl("https://backend.example/api/v1/")).toBe(
       "https://backend.example/api/v1",
@@ -50,6 +57,7 @@ describe("API trust boundary", () => {
       expect(() => backendUrl(input)).toThrow();
     }
   });
+
   it("rejects provider hold numbers in the local authenticated hold ID slot", () => {
     expect(
       hold.safeParse({
@@ -59,22 +67,23 @@ describe("API trust boundary", () => {
       }).success,
     ).toBe(false);
   });
-  it("rejects non-minor-unit or non-INR payment payloads", () => {
+
+  it("validates Cashfree INR payment and wallet payloads and rejects legacy gateways", () => {
     const booking = {
       id: "4cd236a9-501d-4b7a-b0df-ec92af0159a2",
       bookingNumber: "B-100",
-      status: "HELD",
+      status: "PAYMENT_PENDING",
     };
     const payment = {
-      gateway: "RAZORPAY",
-      merchantTxnId: "tx-123",
-      gatewayOrderId: "order_123",
+      gateway: "CASHFREE" as const,
+      merchantTxnId: "AIB_tx_123",
+      gatewayOrderId: "cf_order_123",
+      amount: 299.5,
+      currency: "INR" as const,
       sdkPayload: {
-        key: "rzp_test_1234",
-        amount: 29900,
-        name: "AiBus",
-        order_id: "order_123",
-        currency: "INR",
+        orderId: "AIB_tx_123",
+        paymentSessionId: "session_test_token_123",
+        environment: "sandbox" as const,
       },
     };
     expect(
@@ -83,14 +92,45 @@ describe("API trust boundary", () => {
     expect(
       checkout.safeParse({
         booking,
+        confirmed: true,
+        paymentIntent: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      checkout.safeParse({
+        booking,
         paymentIntent: {
           ...payment,
-          sdkPayload: { ...payment.sdkPayload, amount: 299.95 },
+          gateway: "RAZORPAY",
         },
       }).success,
     ).toBe(false);
+    expect(
+      checkout.safeParse({
+        booking,
+        paymentIntent: {
+          ...payment,
+          amount: 0,
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      walletTopupIntent.safeParse({
+        merchantTxnId: "CFW_1234",
+        gatewayOrderId: "CFW_1234",
+        amount: 250,
+        currency: "INR",
+        gateway: "CASHFREE",
+        sdkPayload: {
+          orderId: "CFW_1234",
+          paymentSessionId: "session_wallet_123",
+          environment: "sandbox",
+        },
+      }).success,
+    ).toBe(true);
   });
 });
+
 describe("journey helpers", () => {
   it("uses an Indian calendar date across UTC midnight", () => {
     expect(daysAhead(0, new Date("2026-11-23T19:00:00Z"))).toBe("2026-11-24");

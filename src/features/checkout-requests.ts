@@ -8,6 +8,7 @@ import {
   type dropoff,
   type pickup,
 } from "@/src/api/contracts";
+import { verifyBookingPayment } from "./cashfree";
 import { journeyQuery, sumFares, type Journey } from "./journey";
 import type { ContactData } from "./checkout-form";
 
@@ -38,6 +39,7 @@ export async function createOrder(
     typeof crypto !== "undefined" && crypto.randomUUID
       ? crypto.randomUUID()
       : undefined;
+
   const reserved = await api("holds", hold, {
     method: "POST",
     session: true,
@@ -64,6 +66,7 @@ export async function createOrder(
         : {}),
     },
   });
+
   const session = await api("bookings/checkout-session", checkout, {
     method: "POST",
     session: true,
@@ -89,69 +92,52 @@ export async function createOrder(
       contactEmail: people.email,
       contactPhone: people.phone,
       passengers,
+      ...(bus.CancellationPolicy?.length
+        ? { cancellationPolicy: bus.CancellationPolicy }
+        : {}),
+      pickupSnapshot: {
+        code: boarding.PickupCode,
+        name: boarding.PickupName,
+        time: boarding.PickupTime,
+        address: boarding.Address ?? null,
+        landmark: boarding.Landmark ?? null,
+        contact: boarding.Contact ?? null,
+      },
+      dropoffSnapshot: {
+        code: dropping.DropoffCode,
+        name: dropping.DropoffName,
+        time: dropping.DropoffTime,
+        address: dropping.Address ?? null,
+        landmark: dropping.Landmark ?? null,
+        contact: dropping.Contact ?? null,
+      },
       couponCode: people.couponCode?.trim().toUpperCase() || undefined,
       ...(options?.expectedPayable !== undefined
         ? { expectedPayable: options.expectedPayable }
         : {}),
-      gateway: "RAZORPAY",
+      gateway: "CASHFREE",
       useWallet: Boolean(people.useWallet),
     },
   });
+
   return { ...session, expiresAt: reserved.expiresAt };
 }
 
-const verifyResultSchema = z.object({
-  status: z.string(),
-  payment: z
-    .object({
-      id: z.string(),
-      status: z.string(),
-      gateway: z.string(),
-      amount: z.number(),
-      gatewayPaymentId: z.string().nullable().optional(),
-    })
-    .optional(),
-  booking: z
-    .object({
-      id: z.string(),
-      status: z.string(),
-      bookingNumber: z.string().optional(),
-      providerTicketNo: z.string().nullable().optional(),
-      providerPnrNo: z.string().nullable().optional(),
-    })
-    .optional(),
-});
-
-export type VerifyResult = z.infer<typeof verifyResultSchema>;
-
-export async function verifyReceipt(
+export async function verifyOrderPayment(
   order: Order,
-  receipt: {
-    razorpay_order_id: string;
-    razorpay_payment_id: string;
-    razorpay_signature: string;
-  },
-): Promise<VerifyResult> {
-  if (
-    !order.paymentIntent ||
-    receipt.razorpay_order_id !== order.paymentIntent.gatewayOrderId
-  )
+  options?: { maxAttempts?: number; intervalMs?: number; signal?: AbortSignal },
+) {
+  if (!order.paymentIntent) {
     throw new ApiError(409, "ORDER_MISMATCH");
-  return api("payments/verify", verifyResultSchema, {
-    method: "POST",
-    session: true,
-    key:
-      typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : undefined,
-    body: {
+  }
+  return verifyBookingPayment(
+    {
       bookingId: order.booking.id,
       merchantTxnId: order.paymentIntent.merchantTxnId,
-      gatewayOrderId: receipt.razorpay_order_id,
-      gatewayPaymentId: receipt.razorpay_payment_id,
-      gatewaySignature: receipt.razorpay_signature,
+      gatewayOrderId: order.paymentIntent.gatewayOrderId,
     },
-  });
+    options,
+  );
 }
 
 export async function resumePaymentIntent(input: {

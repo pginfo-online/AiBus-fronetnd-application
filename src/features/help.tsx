@@ -89,7 +89,7 @@ export function HelpContent() {
         "भुगतान पुष्टि से पहले बंद हो गया",
       ),
       a: t(
-        "If Razorpay closed during checkout, reopen the same order while your seat hold is active, or refresh Bookings to confirm status.",
+        "If Cashfree checkout closed during payment, check your booking in Bookings to verify status or resume the pending order while your seat hold is active.",
         "यदि चेकआउट बंद हो गया है, तो होल्ड सक्रिय रहने पर ऑर्डर फिर से खोलें या बुकिंग स्थिति ताज़ा करें।",
       ),
     },

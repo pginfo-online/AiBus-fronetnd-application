@@ -90,14 +90,20 @@ const WINDOW_CONFIG: Record<
 
 const METHOD_CONFIG: Record<
   PayMethod,
-  { labelEn: string; labelHi: string; etaEn: string; etaHi: string; noteEn: string }
+  {
+    labelEn: string;
+    labelHi: string;
+    etaEn: string;
+    etaHi: string;
+    noteEn: string;
+  }
 > = {
   upi: {
     labelEn: "UPI / VPA (GPay, PhonePe, Paytm)",
     labelHi: "UPI / VPA (GPay, PhonePe, Paytm)",
     etaEn: "2 to 4 Hours",
     etaHi: "2 से 4 घंटे",
-    noteEn: "Fastest bank-account reversal via Razorpay UPI rails",
+    noteEn: "Fastest bank-account reversal via Cashfree UPI rails",
   },
   wallet: {
     labelEn: "AiBus Instant Wallet",
@@ -357,7 +363,9 @@ export function CancellationPolicyView() {
               key={sec.id}
               href={`#${sec.id}`}
               className={
-                activeSection === sec.id ? "cp-subnav-link active" : "cp-subnav-link"
+                activeSection === sec.id
+                  ? "cp-subnav-link active"
+                  : "cp-subnav-link"
               }
               onClick={() => setActiveSection(sec.id)}
             >
@@ -462,9 +470,7 @@ export function CancellationPolicyView() {
             <table className="cp-slab-table">
               <thead>
                 <tr>
-                  <th>
-                    {t("Cancellation Time Window", "रद्दीकरण समय विंडो")}
-                  </th>
+                  <th>{t("Cancellation Time Window", "रद्दीकरण समय विंडो")}</th>
                   <th>{t("Operator Penalty Fee", "ऑपरेटर कटौती शुल्क")}</th>
                   <th>{t("Customer Refund", "ग्राहक रिफंड")}</th>
                   <th>{t("Refund Status", "रिफंड स्थिति")}</th>
@@ -638,8 +644,8 @@ export function CancellationPolicyView() {
               </h2>
               <p className="muted">
                 {t(
-                  "Refunds are automatically routed back to your original payment source via Razorpay or AiBus Wallet.",
-                  "रिफंड स्वचालित रूप से Razorpay या AiBus वॉलेट के माध्यम से मूल भुगतान स्रोत पर भेजे जाते हैं।",
+                  "Refunds are automatically routed back to your original payment source via Cashfree or AiBus Wallet.",
+                  "रिफंड स्वचालित रूप से Cashfree या AiBus वॉलेट के माध्यम से मूल भुगतान स्रोत पर भेजे जाते हैं।",
                 )}
               </p>
             </div>
@@ -679,7 +685,9 @@ export function CancellationPolicyView() {
                 <Building2 size={19} aria-hidden />
               </span>
               <h3>{t("Net Banking", "नेट बैंकिंग")}</h3>
-              <small className="muted">SBI, HDFC, ICICI, Axis & All Banks</small>
+              <small className="muted">
+                SBI, HDFC, ICICI, Axis & All Banks
+              </small>
               <strong className="cp-mode-eta">
                 {t("3 to 5 Business Days", "3 से 5 कार्य दिवस")}
               </strong>
@@ -746,12 +754,7 @@ export function CancellationPolicyView() {
             <article className="cp-case-card ok">
               <div className="cp-case-head">
                 <CheckCircle2 size={20} aria-hidden />
-                <h3>
-                  {t(
-                    "Bus Cancelled by Operator",
-                    "ऑपरेटर द्वारा बस रद्द",
-                  )}
-                </h3>
+                <h3>{t("Bus Cancelled by Operator", "ऑपरेटर द्वारा बस रद्द")}</h3>
               </div>
               <p className="muted">
                 {t(
@@ -764,9 +767,7 @@ export function CancellationPolicyView() {
             <article className="cp-case-card ok">
               <div className="cp-case-head">
                 <CheckCircle2 size={20} aria-hidden />
-                <h3>
-                  {t("Bus Breakdown Mid-Journey", "रास्ते में बस खराबी")}
-                </h3>
+                <h3>{t("Bus Breakdown Mid-Journey", "रास्ते में बस खराबी")}</h3>
               </div>
               <p className="muted">
                 {t(
@@ -854,7 +855,11 @@ export function CancellationPolicyView() {
                 />
               </label>
 
-              <div className="cp-presets" role="group" aria-label={t("Fare presets", "किराया विकल्प")}>
+              <div
+                className="cp-presets"
+                role="group"
+                aria-label={t("Fare presets", "किराया विकल्प")}
+              >
                 {FARE_PRESETS.map((amt) => (
                   <button
                     key={amt}
@@ -877,7 +882,10 @@ export function CancellationPolicyView() {
                 >
                   {(Object.keys(WINDOW_CONFIG) as TimeWindow[]).map((key) => (
                     <option key={key} value={key}>
-                      {t(WINDOW_CONFIG[key].labelEn, WINDOW_CONFIG[key].labelHi)}
+                      {t(
+                        WINDOW_CONFIG[key].labelEn,
+                        WINDOW_CONFIG[key].labelHi,
+                      )}
                     </option>
                   ))}
                 </select>
@@ -891,7 +899,10 @@ export function CancellationPolicyView() {
                 >
                   {(Object.keys(METHOD_CONFIG) as PayMethod[]).map((key) => (
                     <option key={key} value={key}>
-                      {t(METHOD_CONFIG[key].labelEn, METHOD_CONFIG[key].labelHi)}
+                      {t(
+                        METHOD_CONFIG[key].labelEn,
+                        METHOD_CONFIG[key].labelHi,
+                      )}
                     </option>
                   ))}
                 </select>
@@ -912,7 +923,8 @@ export function CancellationPolicyView() {
                 </div>
                 <div className="cp-est-row deduct">
                   <span>
-                    {t("Cancellation Deduction", "रद्दीकरण कटौती")} ({calc.feePct}%)
+                    {t("Cancellation Deduction", "रद्दीकरण कटौती")} (
+                    {calc.feePct}%)
                   </span>
                   <strong>− {formatINR(calc.deduction)}</strong>
                 </div>
@@ -931,7 +943,9 @@ export function CancellationPolicyView() {
                 <div className="cp-est-eta">
                   <Clock size={16} aria-hidden />
                   <div>
-                    <small>{t("Expected Credit Time", "अपेक्षित रिफंड समय")}</small>
+                    <small>
+                      {t("Expected Credit Time", "अपेक्षित रिफंड समय")}
+                    </small>
                     <strong>{t(calc.method.etaEn, calc.method.etaHi)}</strong>
                     <small className="muted">{calc.method.noteEn}</small>
                   </div>
@@ -1022,7 +1036,10 @@ export function CancellationPolicyView() {
                 )}
               </p>
             </div>
-            <Link href="/manage?mode=cancel" className="button primary pill-btn">
+            <Link
+              href="/manage?mode=cancel"
+              className="button primary pill-btn"
+            >
               {t("Cancel Ticket Now", "अभी टिकट रद्द करें")}
               <ArrowRight size={16} aria-hidden />
             </Link>
@@ -1038,10 +1055,7 @@ export function CancellationPolicyView() {
             </span>
             <div>
               <h2>
-                {t(
-                  "7. Frequently Asked Questions",
-                  "7. अक्सर पूछे जाने वाले प्रश्न",
-                )}
+                {t("7. Frequently Asked Questions", "7. अक्सर पूछे जाने वाले प्रश्न")}
               </h2>
               <p className="muted">
                 {t(
@@ -1130,7 +1144,9 @@ export function CancellationPolicyView() {
           <div className="cp-support-actions">
             <a href="tel:+918047105555" className="cp-support-btn">
               <Phone size={16} aria-hidden />
-              <span>{t("Call 24×7: +91 80 4710 5555", "कॉल करें: +91 80 4710 5555")}</span>
+              <span>
+                {t("Call 24×7: +91 80 4710 5555", "कॉल करें: +91 80 4710 5555")}
+              </span>
             </a>
             <a href="mailto:support@aibus.in" className="cp-support-btn">
               <Mail size={16} aria-hidden />

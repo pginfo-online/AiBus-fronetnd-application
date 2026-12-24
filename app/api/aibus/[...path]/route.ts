@@ -7,13 +7,24 @@ const tokensSchema = z.object({
   refreshToken: z.string().min(1).max(3800),
   expiresIn: z.number().int().positive().max(86400),
 });
+
 const optionalBackendAuth =
-  /^(holds|bookings\/checkout-session|bookings\/[a-f0-9-]{36}|payments\/(?:verify|resume)|tickets\/booking\/[a-f0-9-]{36}\/(?:pdf|resend))$/i;
+  /^(holds|bookings(?:\/checkout-session)?|bookings\/[a-f0-9-]{36}(?:\/status)?|payments\/(?:intent|verify|resume)|tickets\/booking\/[a-f0-9-]{36}(?:\/(?:pdf|resend))?|cancellations\/[a-f0-9-]{36}(?:\/check)?)$/i;
+
+const authTokenRoutes = new Set([
+  "auth/otp/verify",
+  "auth/login",
+  "auth/register",
+  "auth/refresh",
+]);
+
 const verifiedProfile = z.object({
   success: z.literal(true),
   data: z.object({ id: z.uuid(), status: z.string(), role: z.string() }),
 });
+
 const issueSchema = z.object({ field: z.string().regex(/^[\w.]{1,120}$/) });
+
 const upstreamError = z.object({
   code: z
     .string()
@@ -22,10 +33,12 @@ const upstreamError = z.object({
   message: z.string().max(240).optional(),
   details: z.object({ details: z.array(issueSchema).max(30) }).optional(),
 });
+
 const headers = {
   "Cache-Control": "private, no-store",
   "X-Content-Type-Options": "nosniff",
 };
+
 const secure = process.env.NODE_ENV === "production";
 const accessCookie = secure ? "__Host-aibus-access" : "aibus-access";
 const refreshCookie = secure ? "__Host-aibus-refresh" : "aibus-refresh";
@@ -72,6 +85,7 @@ async function handle(
   const path = (await ctx.params).path.join("/");
   const scope = operation(req.method, path);
   if (!scope) return failure(404, "NOT_FOUND", requestId);
+
   if (
     req.method !== "GET" &&
     (req.headers.get("origin") !==
@@ -80,18 +94,31 @@ async function handle(
   ) {
     return failure(403, "ORIGIN_DENIED", requestId);
   }
+
   const token = req.cookies.get(accessCookie)?.value;
   const refreshToken = req.cookies.get(refreshCookie)?.value;
   const refresh = path === "auth/refresh";
   const logout = path === "auth/logout";
-  if ((scope === "private" && !token) || (refresh && !refreshToken))
+  const expectsSession = req.headers.get("x-aibus-session") === "1";
+
+  if (
+    (scope === "private" && !token) ||
+    (scope === "optional" &&
+      expectsSession &&
+      !token &&
+      Boolean(refreshToken)) ||
+    (refresh && !refreshToken)
+  ) {
     return failure(401, "SESSION_REQUIRED", requestId);
+  }
+
   let base: string;
   try {
     base = backendUrl(process.env.AIBUS_API_URL);
   } catch {
     return failure(503, "CONFIGURATION_REQUIRED", requestId);
   }
+
   const isEvents = /^bookings\/[a-f0-9-]{36}\/events$/i.test(path);
   const upstreamHeaders = new Headers({
     "X-Request-ID": requestId,
@@ -101,18 +128,25 @@ async function handle(
         ? "text/event-stream"
         : "application/json",
   });
-  if ((scope === "private" || scope === "optional") && token)
+
+  if ((scope === "private" || scope === "optional") && token) {
     upstreamHeaders.set("Authorization", `Bearer ${token}`);
-  if (req.method !== "GET")
+  }
+  if (req.method !== "GET") {
     upstreamHeaders.set("Content-Type", "application/json");
+  }
   const key = req.headers.get("Idempotency-Key");
-  if (key && z.uuid().safeParse(key).success)
+  if (key && z.uuid().safeParse(key).success) {
     upstreamHeaders.set("Idempotency-Key", key);
+  }
+
   let body: string | undefined;
-  if (refresh || logout) body = JSON.stringify({ refreshToken });
-  else if (req.method !== "GET") {
-    if (Number(req.headers.get("content-length")) > 32768)
+  if (refresh || logout) {
+    body = JSON.stringify({ refreshToken });
+  } else if (req.method !== "GET") {
+    if (Number(req.headers.get("content-length")) > 32768) {
       return failure(413, "PAYLOAD_TOO_LARGE", requestId);
+    }
     const reader = req.body?.getReader();
     const decoder = new TextDecoder();
     body = "";
@@ -133,11 +167,13 @@ async function handle(
       return failure(400, "INVALID_JSON", requestId);
     }
   }
+
   try {
     const signal = AbortSignal.any([
       req.signal,
       AbortSignal.timeout(isEvents ? 5 * 60_000 : 25_000),
     ]);
+
     if (optionalBackendAuth.test(path) && (scope === "private" || token)) {
       const authentication = await fetch(base + "/users/profile", {
         headers: {
@@ -161,8 +197,9 @@ async function handle(
         await authentication.json().catch(() => null),
       );
       if (!account.success) return failure(502, "INVALID_RESPONSE", requestId);
-      if (account.data.data.status !== "ACTIVE")
+      if (account.data.data.status !== "ACTIVE") {
         return failure(403, "ACCOUNT_INACTIVE", requestId);
+      }
       if (
         (path === "holds" || path === "bookings/checkout-session") &&
         account.data.data.role !== "CUSTOMER"
@@ -170,6 +207,7 @@ async function handle(
         return failure(403, "CUSTOMER_ACCOUNT_REQUIRED", requestId);
       }
     }
+
     const upstream = await fetch(`${base}/${path}${req.nextUrl.search}`, {
       body,
       method: req.method,
@@ -178,9 +216,13 @@ async function handle(
       redirect: "error",
       signal,
     });
+
     if (upstream.ok && isEvents) {
-      if (!upstream.headers.get("content-type")?.startsWith("text/event-stream"))
+      if (
+        !upstream.headers.get("content-type")?.startsWith("text/event-stream")
+      ) {
         return failure(502, "INVALID_RESPONSE", requestId);
+      }
       return new NextResponse(upstream.body, {
         headers: {
           "Content-Type": "text/event-stream; charset=utf-8",
@@ -191,9 +233,13 @@ async function handle(
         },
       });
     }
+
     if (upstream.ok && path.endsWith("/pdf")) {
-      if (!upstream.headers.get("content-type")?.startsWith("application/pdf"))
+      if (
+        !upstream.headers.get("content-type")?.startsWith("application/pdf")
+      ) {
         return failure(502, "INVALID_RESPONSE", requestId);
+      }
       return new NextResponse(upstream.body, {
         headers: {
           ...headers,
@@ -202,6 +248,7 @@ async function handle(
         },
       });
     }
+
     const envelope = z
       .object({
         success: z.boolean(),
@@ -210,8 +257,9 @@ async function handle(
         error: z.unknown().optional(),
       })
       .safeParse(await upstream.json().catch(() => null));
+
     if (!upstream.ok) {
-      if (upstream.status >= 500)
+      if (upstream.status >= 500) {
         console.warn(
           JSON.stringify({
             event: "backend_error",
@@ -220,6 +268,7 @@ async function handle(
             status: upstream.status,
           }),
         );
+      }
       const detail = upstreamError.safeParse(envelope.data?.error).data;
       const retryAfter = upstream.headers.get("retry-after");
       const result = failure(
@@ -232,20 +281,25 @@ async function handle(
           : undefined,
         detail?.message,
       );
-      if (refresh && (upstream.status === 401 || upstream.status === 403))
+      if (refresh && (upstream.status === 401 || upstream.status === 403)) {
         clearCookies(result);
+      }
       return result;
     }
-    if (!envelope.success || !envelope.data.success)
+
+    if (!envelope.success || !envelope.data.success) {
       return failure(502, "INVALID_RESPONSE", requestId);
-    if (path === "auth/otp/verify" || refresh) {
+    }
+
+    if (authTokenRoutes.has(path)) {
       const data = refresh
         ? envelope.data.data
         : z.object({ tokens: z.unknown() }).safeParse(envelope.data.data).data
             ?.tokens;
       const tokens = tokensSchema.safeParse(data);
-      if (!tokens.success)
+      if (!tokens.success) {
         return failure(502, "INVALID_SESSION_RESPONSE", requestId);
+      }
       const response = NextResponse.json(
         { success: true, data: null },
         { headers },
@@ -260,6 +314,7 @@ async function handle(
       });
       return response;
     }
+
     if (logout) {
       const response = NextResponse.json(
         { success: true, data: null },
@@ -268,6 +323,7 @@ async function handle(
       clearCookies(response);
       return response;
     }
+
     return NextResponse.json(
       { success: true, data: envelope.data.data, meta: envelope.data.meta },
       { status: upstream.status, headers },
@@ -286,8 +342,9 @@ async function handle(
 }
 
 function clearCookies(response: NextResponse) {
-  for (const name of [accessCookie, refreshCookie])
+  for (const name of [accessCookie, refreshCookie]) {
     response.cookies.set(name, "", { ...cookieOptions, maxAge: 0 });
+  }
 }
 
 export const GET = handle;

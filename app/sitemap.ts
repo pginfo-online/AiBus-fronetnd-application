@@ -4,7 +4,13 @@ const siteUrl = process.env.AIBUS_WEB_ORIGIN || "https://aibus.in";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const now = new Date();
-  const staticRoutes = ["", "/offers", "/cancellation-policy", "/manage", "/help"];
+  const staticRoutes = [
+    "",
+    "/offers",
+    "/cancellation-policy",
+    "/manage",
+    "/help",
+  ];
   const popularCorridors = [
     { fromCityId: 4292, toCityId: 4562, from: "Bangalore", to: "Madras" },
     { fromCityId: 4562, toCityId: 4292, from: "Madras", to: "Bangalore" },

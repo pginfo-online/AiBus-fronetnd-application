@@ -30,17 +30,15 @@ test("RedBus landing city popover, calendar picker, and FAQ tabs work cleanly", 
 
   // Navigate next month and pick an enabled date
   await calendarDialog.getByRole("button", { name: /Next month/i }).click();
-  await calendarDialog
-    .locator(".rb-cal-day:not(:disabled)")
-    .nth(5)
-    .click();
+  await calendarDialog.locator(".rb-cal-day:not(:disabled)").nth(5).click();
   await expect(calendarDialog).toBeHidden();
 
   // FAQ category tabs
   await page.getByRole("tab", { name: "Payment" }).click();
-  await expect(
-    page.getByRole("tab", { name: "Payment" }),
-  ).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Payment" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
 });
 
 test("SRP search bar docks into navbar on scroll down, restores on scroll up, and bus card opens bottom drawer", async ({
@@ -52,8 +50,12 @@ test("SRP search bar docks into navbar on scroll down, restores on scroll up, an
   );
 
   await expect(page.getByText("1 bus found")).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Cancellation policy" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: /Boarding & Dropping/ })).toBeVisible();
+  await expect(
+    page.getByRole("tab", { name: "Cancellation policy" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("tab", { name: /Boarding & Dropping/ }),
+  ).toBeVisible();
 
   // Initially not docked
   await expect(page.locator(".rb-srp-search-holder")).not.toHaveClass(
@@ -82,7 +84,10 @@ test("SRP search bar docks into navbar on scroll down, restores on scroll up, an
   );
 
   // Click bus card body directly to open bottom-anchored seat drawer
-  await page.locator(".rb-bus-card").first().click({ position: { x: 40, y: 40 } });
+  await page
+    .locator(".rb-bus-card")
+    .first()
+    .click({ position: { x: 40, y: 40 } });
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await expect(

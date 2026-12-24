@@ -7,9 +7,17 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
   ChevronRight,
+  CircleHelp,
+  FileText,
   Headphones,
+  Languages,
   LogOut,
+  Moon,
+  Percent,
   Plus,
+  Search,
+  ShieldCheck,
+  Sun,
   Ticket,
   Trash2,
   UserRound,
@@ -26,11 +34,11 @@ import {
   walletTopupIntent,
 } from "@/src/api/contracts";
 import { Problem, Skeleton } from "@/src/components/state";
-import { useText, useToast } from "@/src/components/providers";
-import { useProfile, isSignedOut, SignIn } from "./auth";
+import { usePreferences, useText, useToast } from "@/src/components/providers";
+import { isSignedOut, SignIn, signOutUser, useProfile } from "./auth";
+import { openCashfreeCheckout, verifyWalletTopupWithRetry } from "./cashfree";
 import { usePassengers } from "./checkout-form";
 import { fare, INDIAN_STATES } from "./journey";
-import { openCheckout } from "./razorpay";
 
 const profileForm = z.object({
   firstName: z.string().trim().min(1, "Enter your first name.").max(100),
@@ -50,6 +58,82 @@ const profileForm = z.object({
   ]),
   state: z.string().optional(),
 });
+
+function AccountUtilitiesPanel() {
+  const t = useText();
+  const { language, dark, womenOnly, setLanguage, setDark, setWomenOnly } =
+    usePreferences();
+
+  const links = [
+    {
+      href: "/offers",
+      label: t("Offers & Coupons", "ऑफ़र और कूपन"),
+      Icon: Percent,
+    },
+    {
+      href: "/manage",
+      label: t("Track / Print / Cancel Ticket", "टिकट ट्रैक / प्रिंट / रद्द"),
+      Icon: Search,
+    },
+    {
+      href: "/cancellation-policy",
+      label: t("Cancellation Policy", "रद्दीकरण नीति"),
+      Icon: FileText,
+    },
+    {
+      href: "/help",
+      label: t("Help & Support", "सहायता केंद्र"),
+      Icon: CircleHelp,
+    },
+  ];
+
+  return (
+    <section className="panel padded stack">
+      <h2>{t("Quick tools & preferences", "त्वरित टूल्स और प्राथमिकताएं")}</h2>
+      <div className="ab-account-tools-grid">
+        {links.map(({ href, label, Icon }) => (
+          <Link key={href} href={href} className="ab-account-tool-card">
+            <span className="tile-icon" aria-hidden>
+              <Icon size={18} />
+            </span>
+            <span>{label}</span>
+            <ChevronRight size={16} className="muted" aria-hidden />
+          </Link>
+        ))}
+      </div>
+      <div className="ab-account-prefs-row">
+        <button
+          type="button"
+          className="button secondary pill-btn"
+          onClick={() => setLanguage(language === "en" ? "hi" : "en")}
+        >
+          <Languages size={16} aria-hidden />
+          {language === "en" ? "Switch to हिंदी" : "Switch to English"}
+        </button>
+        <button
+          type="button"
+          className="button secondary pill-btn"
+          onClick={() => setDark(!dark)}
+        >
+          {dark ? (
+            <Sun size={16} aria-hidden />
+          ) : (
+            <Moon size={16} aria-hidden />
+          )}
+          {dark ? t("Light theme", "लाइट थीम") : t("Dark theme", "डार्क थीम")}
+        </button>
+        <label className="ab-inline-switch">
+          <input
+            type="checkbox"
+            checked={womenOnly}
+            onChange={(e) => setWomenOnly(e.target.checked)}
+          />
+          <span>{t("Booking for women", "महिलाओं के लिए बुकिंग")}</span>
+        </label>
+      </div>
+    </section>
+  );
+}
 
 function ProfileEditor({ account }: { account: z.infer<typeof profile> }) {
   const t = useText();
@@ -99,19 +183,21 @@ function ProfileEditor({ account }: { account: z.infer<typeof profile> }) {
           await client.invalidateQueries({ queryKey: ["session", "profile"] });
           reset(values);
           setSaved(true);
-        } catch (error) {
-          if (error instanceof ApiError)
-            for (const field of error.fields) {
+        } catch (err) {
+          if (err instanceof ApiError) {
+            for (const field of err.fields) {
               if (
                 field === "firstName" ||
                 field === "lastName" ||
                 field === "contactEmail" ||
                 field === "personalPhone" ||
                 field === "dateOfBirth"
-              )
+              ) {
                 setField(field, { message: "Check this field." });
+              }
             }
-          setError(error);
+          }
+          setError(err);
         }
       })}
     >
@@ -119,6 +205,12 @@ function ProfileEditor({ account }: { account: z.infer<typeof profile> }) {
       <p className="muted">
         {t("Verified mobile:", "सत्यापित मोबाइल:")}{" "}
         <strong>{account.phone ?? "—"}</strong>
+        {account.email && !account.email.endsWith("@mobile.aibus.app") && (
+          <>
+            {" · "}
+            {t("Email:", "ईमेल:")} <strong>{account.email}</strong>
+          </>
+        )}
       </p>
       <div className="two-cols">
         <label>
@@ -301,35 +393,38 @@ function PassengerEditor({
           dateOfBirth: values.birthOrAge === "dob" ? values.dateOfBirth : null,
         };
         try {
-          if (existing)
+          if (existing) {
             await api("users/passengers/" + existing.id, passenger, {
               method: "PATCH",
               session: true,
               body,
             });
-          else
+          } else {
             await api("users/passengers", passenger, {
               method: "POST",
               session: true,
               body,
               key: idempotencyKey,
             });
+          }
           await client.invalidateQueries({
             queryKey: ["session", "passengers"],
           });
           done();
-        } catch (error) {
-          if (error instanceof ApiError)
-            for (const field of error.fields) {
+        } catch (err) {
+          if (err instanceof ApiError) {
+            for (const field of err.fields) {
               if (
                 field === "name" ||
                 field === "age" ||
                 field === "dateOfBirth" ||
                 field === "mobile"
-              )
+              ) {
                 setField(field, { message: "Check this field." });
+              }
             }
-          setError(error);
+          }
+          setError(err);
         }
       })}
     >
@@ -553,12 +648,15 @@ function SavedPassengersSection() {
   );
 }
 
+const TOPUP_PRESETS = [200, 500, 1000, 2000];
+
 function WalletSection() {
   const t = useText();
   const showToast = useToast((s) => s.show);
   const client = useQueryClient();
   const [filter, setFilter] = useState<"ALL" | "CREDIT" | "DEBIT">("ALL");
   const [amount, setAmount] = useState("500");
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
 
@@ -583,58 +681,78 @@ function WalletSection() {
     }
     setBusy(true);
     setError(undefined);
+    setStatusMsg(
+      t("Creating Cashfree payment order…", "Cashfree ऑर्डर बन रहा है…"),
+    );
     try {
       const intent = await api("users/wallet/topup/intent", walletTopupIntent, {
         method: "POST",
         session: true,
+        key: crypto.randomUUID(),
         body: { amount: num },
       });
-      await openCheckout(
-        intent,
-        async (receipt) => {
-          if (receipt.razorpay_order_id !== intent.gatewayOrderId) {
-            setError(new Error("Wallet payment order mismatch. Please contact support."));
-            setBusy(false);
-            return;
-          }
-          try {
-            await api("users/wallet/topup/verify", walletSummary, {
-              method: "POST",
-              session: true,
-              body: {
-                merchantTxnId: intent.merchantTxnId,
-                gatewayOrderId: receipt.razorpay_order_id,
-                gatewayPaymentId: receipt.razorpay_payment_id,
-                gatewaySignature: receipt.razorpay_signature,
-              },
-            });
-            await client.invalidateQueries({ queryKey: ["session"] });
-            showToast(
-              t(
-                `Added ${fare(num)} to AiBus Wallet`,
-                `वॉलेट में ${fare(num)} जोड़े गए`,
-              ),
-            );
-          } catch (err) {
-            setError(err);
-          } finally {
-            setBusy(false);
-          }
-        },
-        () => setBusy(false),
-        (failure) => {
-          setError(
-            new Error(
-              failure.description ||
-                t("Wallet top-up failed. No money was captured.", "वॉलेट टॉप-अप विफल हुआ।"),
+
+      setStatusMsg(t("Opening Cashfree checkout…", "Cashfree चेकआउट खुल रहा है…"));
+      const checkoutResult = await openCashfreeCheckout(intent, {
+        kind: "wallet",
+      });
+
+      if (checkoutResult.outcome === "redirected") {
+        setStatusMsg(
+          t("Completing Cashfree verification…", "Cashfree सत्यापन जारी है…"),
+        );
+        return;
+      }
+
+      if (checkoutResult.outcome === "dismissed") {
+        // Verify once in case user closed right after completing UPI payment
+        setStatusMsg(t("Checking payment status…", "भुगतान स्थिति जाँच रहे हैं…"));
+        try {
+          await verifyWalletTopupWithRetry(
+            {
+              merchantTxnId: intent.merchantTxnId,
+              gatewayOrderId: intent.gatewayOrderId,
+            },
+            { maxAttempts: 2, intervalMs: 1200 },
+          );
+          await client.invalidateQueries({ queryKey: ["session"] });
+          showToast(
+            t(
+              `Added ${fare(num)} to AiBus Wallet`,
+              `वॉलेट में ${fare(num)} जोड़े गए`,
             ),
           );
-          setBusy(false);
-        },
+        } catch {
+          showToast(
+            t(
+              "Wallet top-up cancelled before completion.",
+              "टॉप-अप पूरा नहीं हुआ।",
+            ),
+            "info",
+          );
+        }
+        return;
+      }
+
+      setStatusMsg(
+        t(
+          "Confirming payment with Cashfree… This can take a few seconds.",
+          "Cashfree से भुगतान की पुष्टि हो रही है…",
+        ),
+      );
+      await verifyWalletTopupWithRetry({
+        merchantTxnId: intent.merchantTxnId,
+        gatewayOrderId: intent.gatewayOrderId,
+      });
+      await client.invalidateQueries({ queryKey: ["session"] });
+      showToast(
+        t(`Added ${fare(num)} to AiBus Wallet`, `वॉलेट में ${fare(num)} जोड़े गए`),
       );
     } catch (err) {
       setError(err);
+    } finally {
       setBusy(false);
+      setStatusMsg(null);
     }
   }
 
@@ -649,19 +767,38 @@ function WalletSection() {
   return (
     <section className="stack" id="wallet">
       <div className="panel padded rb-wallet-hero">
-        <div>
-          <span className="rb-eyebrow">
-            {t("AiBus Wallet Balance", "AiBus वॉलेट बैलेंस")}
-          </span>
-          <h2>
-            {walletQuery.data ? fare(walletQuery.data.walletBalance) : "—"}
-          </h2>
-          <p className="muted">
-            {t(
-              "Use wallet balance for instant ticket checkout and automatic refunds.",
-              "तुरंत टिकट भुगतान और ऑटो रिफंड के लिए वॉलेट का उपयोग करें।",
-            )}
-          </p>
+        <div className="stack">
+          <div>
+            <span className="rb-eyebrow">
+              {t("AiBus Wallet Balance", "AiBus वॉलेट बैलेंस")}
+            </span>
+            <h2>
+              {walletQuery.data ? fare(walletQuery.data.walletBalance) : "—"}
+            </h2>
+            <p className="muted">
+              {t(
+                "Use wallet balance for instant ticket checkout and automatic refunds.",
+                "तुरंत टिकट भुगतान और ऑटो रिफंड के लिए वॉलेट का उपयोग करें।",
+              )}
+            </p>
+          </div>
+          <div className="ab-wallet-presets">
+            {TOPUP_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className={
+                  Number(amount) === preset
+                    ? "rb-pill-tab active"
+                    : "rb-pill-tab"
+                }
+                disabled={busy}
+                onClick={() => setAmount(String(preset))}
+              >
+                +{fare(preset)}
+              </button>
+            ))}
+          </div>
         </div>
         <form className="rb-topup-form" onSubmit={addMoney}>
           <label>
@@ -680,11 +817,19 @@ function WalletSection() {
             className="button primary pill-btn"
             disabled={busy}
           >
-            {busy ? t("Opening…", "खुल रहा है…") : t("Add money", "पैसे जोड़ें")}
+            {busy
+              ? t("Processing…", "प्रोसेस हो रहा है…")
+              : t("Add via Cashfree", "Cashfree से जोड़ें")}
           </button>
         </form>
       </div>
 
+      {statusMsg && (
+        <p className="notice" role="status">
+          <ShieldCheck size={17} aria-hidden />
+          {statusMsg}
+        </p>
+      )}
       {Boolean(error) && <Problem error={error} />}
 
       <div className="panel padded stack">
@@ -902,33 +1047,30 @@ export function Account() {
     return () => window.removeEventListener("hashchange", syncHash);
   }, []);
 
-  if (profileQuery.isPending)
+  if (profileQuery.isPending) {
     return (
       <Skeleton label={t("Loading account", "खाता लोड हो रहा है")} rows={3} />
     );
-  if (profileQuery.isError)
+  }
+  if (profileQuery.isError) {
     return isSignedOut(profileQuery.error) ? (
-      <SignIn />
+      <div className="stack-lg">
+        <SignIn />
+        <AccountUtilitiesPanel />
+      </div>
     ) : (
       <Problem
         error={profileQuery.error}
         retry={() => void profileQuery.refetch()}
       />
     );
+  }
 
   const user = profileQuery.data;
   const fullName =
     [user.firstName, user.lastName].filter(Boolean).join(" ") ||
     user.phone ||
     "AiBus Traveller";
-
-  async function signOut() {
-    try {
-      await api("auth/logout", z.null(), { method: "POST", body: {} });
-    } finally {
-      await client.resetQueries({ queryKey: ["session"] });
-    }
-  }
 
   return (
     <div className="rb-account-shell">
@@ -942,7 +1084,9 @@ export function Account() {
           <div className="rb-profile-meta">
             <strong>{fullName}</strong>
             <small className="muted">
-              {user.phone ? `+91 ${user.phone}` : user.contactEmail}
+              {user.phone
+                ? `+91 ${user.phone}`
+                : user.contactEmail || user.email}
             </small>
           </div>
           {user.walletBalance !== undefined && (
@@ -1017,7 +1161,7 @@ export function Account() {
           <button
             type="button"
             className="rb-account-nav-item danger-row"
-            onClick={signOut}
+            onClick={() => void signOutUser(client)}
           >
             <LogOut size={17} aria-hidden />
             <span>{t("Sign out", "साइन आउट")}</span>
@@ -1030,6 +1174,7 @@ export function Account() {
         {section === "passengers" && <SavedPassengersSection />}
         {section === "wallet" && <WalletSection />}
         {section === "support" && <SupportTicketsSection />}
+        <AccountUtilitiesPanel />
       </div>
     </div>
   );

@@ -47,15 +47,51 @@ function OfferArtwork({ variant }: { variant: number }) {
         aria-hidden
       >
         <circle cx="88" cy="60" r="46" fill="currentColor" opacity="0.12" />
-        <rect x="42" y="38" width="76" height="44" rx="10" fill="currentColor" opacity="0.88" />
-        <rect x="50" y="47" width="18" height="14" rx="3" fill="#fff" opacity="0.85" />
-        <rect x="73" y="47" width="18" height="14" rx="3" fill="#fff" opacity="0.85" />
-        <rect x="96" y="47" width="14" height="14" rx="3" fill="#fff" opacity="0.85" />
+        <rect
+          x="42"
+          y="38"
+          width="76"
+          height="44"
+          rx="10"
+          fill="currentColor"
+          opacity="0.88"
+        />
+        <rect
+          x="50"
+          y="47"
+          width="18"
+          height="14"
+          rx="3"
+          fill="#fff"
+          opacity="0.85"
+        />
+        <rect
+          x="73"
+          y="47"
+          width="18"
+          height="14"
+          rx="3"
+          fill="#fff"
+          opacity="0.85"
+        />
+        <rect
+          x="96"
+          y="47"
+          width="14"
+          height="14"
+          rx="3"
+          fill="#fff"
+          opacity="0.85"
+        />
         <circle cx="60" cy="84" r="9" fill="#1d1d1d" />
         <circle cx="60" cy="84" r="4" fill="#fff" />
         <circle cx="102" cy="84" r="9" fill="#1d1d1d" />
         <circle cx="102" cy="84" r="4" fill="#fff" />
-        <path d="M28 32l4 9 9 4-9 4-4 9-4-9-9-4 9-4z" fill="currentColor" opacity="0.45" />
+        <path
+          d="M28 32l4 9 9 4-9 4-4 9-4-9-9-4 9-4z"
+          fill="currentColor"
+          opacity="0.45"
+        />
       </svg>
     );
   }
@@ -79,8 +115,20 @@ function OfferArtwork({ variant }: { variant: number }) {
           opacity="0.9"
         />
         <circle cx="52" cy="54" r="8" fill="#fff" opacity="0.9" />
-        <path d="M46 72l42-6" stroke="#fff" strokeWidth="4" strokeLinecap="round" opacity="0.8" />
-        <path d="M68 52l22-3" stroke="#fff" strokeWidth="4" strokeLinecap="round" opacity="0.7" />
+        <path
+          d="M46 72l42-6"
+          stroke="#fff"
+          strokeWidth="4"
+          strokeLinecap="round"
+          opacity="0.8"
+        />
+        <path
+          d="M68 52l22-3"
+          stroke="#fff"
+          strokeWidth="4"
+          strokeLinecap="round"
+          opacity="0.7"
+        />
         <circle cx="106" cy="24" r="7" fill="currentColor" opacity="0.4" />
       </svg>
     );
@@ -105,23 +153,44 @@ function OfferArtwork({ variant }: { variant: number }) {
         >
           %
         </text>
-        <path d="M36 28l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="currentColor" opacity="0.5" />
+        <path
+          d="M36 28l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"
+          fill="currentColor"
+          opacity="0.5"
+        />
         <circle cx="118" cy="88" r="6" fill="currentColor" opacity="0.45" />
       </svg>
     );
   }
   return (
-    <svg
-      className="rb-offer-art"
-      viewBox="0 0 140 120"
-      fill="none"
-      aria-hidden
-    >
+    <svg className="rb-offer-art" viewBox="0 0 140 120" fill="none" aria-hidden>
       <circle cx="90" cy="60" r="44" fill="currentColor" opacity="0.12" />
-      <rect x="44" y="34" width="70" height="52" rx="12" fill="currentColor" opacity="0.9" />
-      <rect x="82" y="51" width="36" height="18" rx="9" fill="#fff" opacity="0.9" />
+      <rect
+        x="44"
+        y="34"
+        width="70"
+        height="52"
+        rx="12"
+        fill="currentColor"
+        opacity="0.9"
+      />
+      <rect
+        x="82"
+        y="51"
+        width="36"
+        height="18"
+        rx="9"
+        fill="#fff"
+        opacity="0.9"
+      />
       <circle cx="92" cy="60" r="4" fill="currentColor" />
-      <path d="M56 49h20M56 61h16" stroke="#fff" strokeWidth="4" strokeLinecap="round" opacity="0.65" />
+      <path
+        d="M56 49h20M56 61h16"
+        stroke="#fff"
+        strokeWidth="4"
+        strokeLinecap="round"
+        opacity="0.65"
+      />
     </svg>
   );
 }
@@ -243,10 +312,7 @@ export function OffersAccountView() {
       last.length === limit ? pages.length + 1 : undefined,
   });
 
-  const allItems = useMemo(
-    () => query.data?.pages.flat() ?? [],
-    [query.data],
-  );
+  const allItems = useMemo(() => query.data?.pages.flat() ?? [], [query.data]);
 
   const visibleItems = useMemo(() => {
     if (filterKey === "ALL" || filterKey === "BUS") return allItems;
@@ -304,7 +370,10 @@ export function OffersAccountView() {
     <div className="wrap rbo-page">
       <div className="rbo-layout">
         {/* Left Account Sidebar — mirrors redBus myaccount#offers */}
-        <aside className="rbo-sidebar" aria-label={t("Account navigation", "खाता नेविगेशन")}>
+        <aside
+          className="rbo-sidebar"
+          aria-label={t("Account navigation", "खाता नेविगेशन")}
+        >
           <div className="rbo-sidebar-card">
             {!user ? (
               <div className="rbo-auth-box">
@@ -359,9 +428,7 @@ export function OffersAccountView() {
             </div>
 
             <div className="rbo-nav-group">
-              <span className="rbo-nav-title">
-                {t("Payments", "भुगतान")}
-              </span>
+              <span className="rbo-nav-title">{t("Payments", "भुगतान")}</span>
               <Link href="/account#wallet" className="rbo-nav-row">
                 <Wallet size={17} aria-hidden />
                 <span>{t("AiBus Wallet", "AiBus वॉलेट")}</span>
@@ -508,7 +575,9 @@ export function OffersAccountView() {
                   {copiedCode === selectedOffer.item.code ? (
                     <>
                       <Check size={18} aria-hidden />
-                      <span>{t("Offer code copied", "ऑफ़र कोड कॉपी हो गया")}</span>
+                      <span>
+                        {t("Offer code copied", "ऑफ़र कोड कॉपी हो गया")}
+                      </span>
                     </>
                   ) : (
                     <>
@@ -523,9 +592,7 @@ export function OffersAccountView() {
             <>
               <div className="rbo-pane-head">
                 <div>
-                  <h1 id="offers-page-heading">
-                    {t("Offers", "ऑफ़र")}
-                  </h1>
+                  <h1 id="offers-page-heading">{t("Offers", "ऑफ़र")}</h1>
                   <p className="muted">
                     {t(
                       "Tap any offer card to read Terms & Conditions, or copy its promo code directly.",

@@ -6,7 +6,7 @@ import { Skeleton } from "@/src/components/state";
 export const metadata: Metadata = {
   title: "Help & Support",
   description:
-    "Get answers about AiBus bookings, Razorpay payments, cancellations, refunds, and e-tickets, or raise a 24×7 support ticket.",
+    "Get answers about AiBus bookings, Cashfree payments, cancellations, refunds, and e-tickets, or raise a 24×7 support ticket.",
 };
 
 export default function HelpPage() {

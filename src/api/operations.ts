@@ -1,35 +1,43 @@
 const id = "[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}";
-const read = new RegExp(
-  `^(users/(profile|passengers|wallet)|bookings/(my-bookings|${id}(?:/events)?)|tickets/booking/${id}/pdf|cancellations/${id}/check|support/tickets(?:/${id})?)$`,
+
+const publicGet = new RegExp(
+  `^(cities|offers(?:/[^/]+)?|coupons(?:/[^/]+)?|search(?:/bus)?|buses/[1-9]\\d*/chart)$`,
 );
-const write = new RegExp(
-  `^(holds|bookings/checkout-session|payments/(?:verify|resume)|users/(?:passengers|wallet/topup/(?:intent|verify))|cancellations/${id}|support/tickets/${id}/reply)$`,
+
+const sessionPost = new RegExp(
+  `^(auth/(?:otp/(?:send|verify)|login|register|refresh|logout))$`,
 );
-const patch = new RegExp(`^users/(profile|passengers/${id})$`);
-const del = new RegExp(`^users/passengers/${id}$`);
-const optionalWrite = new RegExp(
+
+const privateGet = new RegExp(
+  `^(users/(?:profile|passengers|wallet)|holds/${id}(?:/status)?|bookings/(?:my-bookings|${id}(?:/(?:events|status))?)|tickets/booking/${id}(?:/pdf)?|cancellations/${id}/check|support/tickets(?:/${id})?)$`,
+);
+
+const privatePost = new RegExp(
+  `^(holds|bookings(?:/checkout-session)?|payments/(?:intent|verify|resume)|users/(?:passengers|wallet/topup/(?:intent|verify))|cancellations/(?:${id}|bulk(?:/check)?)|support/tickets/${id}/reply)$`,
+);
+
+const privatePatch = new RegExp(`^users/(?:profile|passengers/${id})$`);
+const privateDelete = new RegExp(`^users/passengers/${id}$`);
+
+const optionalPost = new RegExp(
   `^(coupons/validate|bookings/lookup|support/tickets|tickets/booking/${id}/resend)$`,
 );
 
-export function operation(method: string, path: string) {
+export type OperationScope = "public" | "session" | "optional" | "private";
+
+export function operation(method: string, path: string): OperationScope | null {
+  if (path.includes("..")) return null;
+  if (method === "GET" && publicGet.test(path)) return "public";
+  if (method === "POST" && sessionPost.test(path)) return "session";
+  if (method === "POST" && optionalPost.test(path)) return "optional";
   if (
-    method === "GET" &&
-    /^(cities|offers|search|buses\/[1-9]\d*\/chart)$/.test(path)
-  )
-    return "public";
-  if (
-    method === "POST" &&
-    /^(auth\/(otp\/(send|verify)|refresh|logout))$/.test(path)
-  )
-    return "session";
-  if (method === "POST" && optionalWrite.test(path)) return "optional";
-  if (
-    (method === "GET" && read.test(path)) ||
-    (method === "POST" && write.test(path)) ||
-    (method === "PATCH" && patch.test(path)) ||
-    (method === "DELETE" && del.test(path))
-  )
+    (method === "GET" && privateGet.test(path)) ||
+    (method === "POST" && privatePost.test(path)) ||
+    (method === "PATCH" && privatePatch.test(path)) ||
+    (method === "DELETE" && privateDelete.test(path))
+  ) {
     return "private";
+  }
   return null;
 }
 

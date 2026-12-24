@@ -8,14 +8,24 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     const development = process.env.NODE_ENV !== "production";
+    const csp = [
+      "default-src 'self'",
+      `script-src 'self' 'unsafe-inline' ${development ? "'unsafe-eval' " : ""}https://sdk.cashfree.com https://*.cashfree.com`,
+      "style-src 'self' 'unsafe-inline' https://sdk.cashfree.com https://*.cashfree.com",
+      "img-src 'self' data: blob: https://*.cashfree.com",
+      "connect-src 'self' https://sdk.cashfree.com https://*.cashfree.com",
+      "frame-src https://sdk.cashfree.com https://*.cashfree.com",
+      "frame-ancestors 'none'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self' https://*.cashfree.com",
+    ].join("; ");
+
     return [
       {
         source: "/:path*",
         headers: [
-          [
-            "Content-Security-Policy",
-            `default-src 'self'; script-src 'self' 'unsafe-inline' ${development ? "'unsafe-eval' " : ""}https://checkout.razorpay.com https://cdn.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.razorpay.com; connect-src 'self' https://*.razorpay.com; frame-src https://*.razorpay.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self' https://*.razorpay.com`,
-          ],
+          ["Content-Security-Policy", csp],
           ["X-Frame-Options", "DENY"],
           ["X-Content-Type-Options", "nosniff"],
           ["Referrer-Policy", "strict-origin-when-cross-origin"],

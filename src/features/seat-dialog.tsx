@@ -3,13 +3,10 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Armchair,
   ArrowLeft,
   ArrowRight,
-  Check,
   CheckCircle2,
   Clock,
-  Disc,
   MapPin,
   Search,
   ShieldCheck,
@@ -20,7 +17,12 @@ import {
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api, ApiError } from "@/src/api/client";
-import { booking as bookingContract, chart, type Bus, type Seat } from "@/src/api/contracts";
+import {
+  booking as bookingContract,
+  chart,
+  type Bus,
+  type Seat,
+} from "@/src/api/contracts";
 import { useText } from "@/src/components/providers";
 import { Empty, Problem, Skeleton } from "@/src/components/state";
 import {
@@ -33,154 +35,15 @@ import {
   sumFares,
   type Journey,
 } from "./journey";
-import { useProfile, SignIn, isSignedOut } from "./auth";
+import { isSignedOut, SignIn, useProfile } from "./auth";
+import { openCashfreeCheckout } from "./cashfree";
 import { CheckoutForm, type ContactData } from "./checkout-form";
-import { createOrder, verifyReceipt, type Order } from "./checkout-requests";
-import { openCheckout } from "./razorpay";
-
-function SeatMap({
-  seats,
-  selected,
-  toggle,
-}: {
-  seats: Seat[];
-  selected: Seat[];
-  toggle: (seat: Seat) => void;
-}) {
-  const t = useText();
-  const decks = [...new Set(seats.map((seat) => seat.deck))].sort(
-    (a, b) => a - b,
-  );
-  const [mobileDeck, setMobileDeck] = useState(decks[0] ?? 1);
-  return (
-    <div className="rb-seat-decks-wrap">
-      {decks.length > 1 && (
-        <div className="rb-mobile-deck-tabs" role="tablist" aria-label={t("Bus decks", "बस डेक")}>
-          {decks.map((d) => (
-            <button
-              key={d}
-              type="button"
-              role="tab"
-              aria-selected={mobileDeck === d}
-              className={mobileDeck === d ? "rb-deck-tab active" : "rb-deck-tab"}
-              onClick={() => setMobileDeck(d)}
-            >
-              {d === 2 ? t("Upper deck", "ऊपरी डेक") : t("Lower deck", "निचला डेक")}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="seat-decks">
-        {decks.map((deck) => {
-          const places = seats
-            .filter((seat) => seat.deck === deck && seat.seat_no)
-            .sort((a, b) => a.row - b.row || a.column - b.column);
-          if (!places.length) return null;
-          const minRow = Math.min(...places.map((seat) => seat.row));
-          const minColumn = Math.min(...places.map((seat) => seat.column));
-          const hiddenOnMobile = decks.length > 1 && mobileDeck !== deck;
-          return (
-            <section
-              key={deck}
-              className={hiddenOnMobile ? "coach mobile-hidden" : "coach"}
-              aria-label={deck === 2 ? "Upper deck" : "Lower deck"}
-            >
-              <div className="coach-head">
-                <h3>
-                  {deck === 2
-                    ? t("Upper deck", "ऊपरी डेक")
-                    : t("Lower deck", "निचला डेक")}
-                </h3>
-                {deck !== 2 && (
-                  <span
-                    className="coach-wheel"
-                    title={t("Driver front", "ड्राइवर")}
-                  >
-                    <Disc size={18} aria-hidden />
-                  </span>
-                )}
-              </div>
-              <div className="seat-grid">
-                {places.map((seat) => {
-                  const active = selected.some(
-                    (item) => item.seat_no === seat.seat_no,
-                  );
-                  const status =
-                    seat.seat_status === 3
-                      ? "Women only"
-                      : seat.seat_status === 2
-                        ? "Men only"
-                        : "Available";
-                  const berth = seat.seat_type === 2;
-                  return (
-                    <button
-                      key={seat.seat_no}
-                      type="button"
-                      className={berth ? "seat seat-berth" : "seat seat-chair"}
-                      data-status={seat.seat_status}
-                      data-berth={berth}
-                      aria-pressed={active}
-                      disabled={!available(seat)}
-                      style={{
-                        gridRow:
-                          seat.row -
-                          minRow +
-                          1 +
-                          " / span " +
-                          Math.max(1, Math.min(2, seat.length)),
-                        gridColumn:
-                          seat.column -
-                          minColumn +
-                          1 +
-                          " / span " +
-                          Math.max(1, Math.min(2, seat.width)),
-                      }}
-                      onClick={() => toggle(seat)}
-                    >
-                      <span className="seat-shape" aria-hidden>
-                        {berth ? (
-                          <>
-                            <span className="seat-label-in">
-                              {active ? (
-                                <>
-                                  <Check size={11} aria-hidden />
-                                  <span>{seat.seat_no}</span>
-                                </>
-                              ) : (
-                                seat.seat_no
-                              )}
-                            </span>
-                            <span className="seat-pillow" />
-                          </>
-                        ) : (
-                          <>
-                            {active ? (
-                              <Check size={14} />
-                            ) : (
-                              <Armchair size={16} />
-                            )}
-                            <span className="seat-code-sm">{seat.seat_no}</span>
-                          </>
-                        )}
-                      </span>
-                      <small className="seat-fare-tag">
-                        {available(seat) ? fare(seat.total_fare) : t("Sold", "बिक")}
-                      </small>
-                      <span className="sr-only">
-                        {seat.seat_no}{" "}
-                        {available(seat) ? status : "Unavailable"}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
+import {
+  createOrder,
+  verifyOrderPayment,
+  type Order,
+} from "./checkout-requests";
+import { SeatMap } from "./seat-map";
 
 export default function SeatDialog({
   bus,
@@ -208,11 +71,6 @@ export default function SeatDialog({
     payable: number;
   } | null>(null);
   const [order, setOrder] = useState<Order>();
-  const [lastReceipt, setLastReceipt] = useState<{
-    razorpay_order_id: string;
-    razorpay_payment_id: string;
-    razorpay_signature: string;
-  }>();
   const [payment, setPayment] = useState<
     | "idle"
     | "starting"
@@ -257,16 +115,20 @@ export default function SeatDialog({
   const filteredPick = pick.filter(
     (p) =>
       p.PickupName.toLowerCase().includes(stopFilter.toLowerCase()) ||
-      (p.Address ?? "").toLowerCase().includes(stopFilter.toLowerCase()),
+      (p.Address ?? "").toLowerCase().includes(stopFilter.toLowerCase()) ||
+      (p.Landmark ?? "").toLowerCase().includes(stopFilter.toLowerCase()),
   );
   const filteredDrop = drop.filter(
     (d) =>
       d.DropoffName.toLowerCase().includes(stopFilter.toLowerCase()) ||
-      (d.Address ?? "").toLowerCase().includes(stopFilter.toLowerCase()),
+      (d.Address ?? "").toLowerCase().includes(stopFilter.toLowerCase()) ||
+      (d.Landmark ?? "").toLowerCase().includes(stopFilter.toLowerCase()),
   );
 
-  const effectiveBoarding = boarding || (pick.length === 1 ? pick[0].PickupCode : "");
-  const effectiveDropping = dropping || (drop.length === 1 ? drop[0].DropoffCode : "");
+  const effectiveBoarding =
+    boarding || (pick.length === 1 ? pick[0].PickupCode : "");
+  const effectiveDropping =
+    dropping || (drop.length === 1 ? drop[0].DropoffCode : "");
   const pickup = pick.find((point) => point.PickupCode === effectiveBoarding);
   const dropoff = drop.find((point) => point.DropoffCode === effectiveDropping);
   const busy = payment === "starting" || payment === "verifying";
@@ -295,7 +157,9 @@ export default function SeatDialog({
   useEffect(() => {
     if (
       !order ||
-      (payment !== "verify_failed" && payment !== "dismissed" && payment !== "failed")
+      (payment !== "verify_failed" &&
+        payment !== "dismissed" &&
+        payment !== "failed")
     ) {
       return;
     }
@@ -303,30 +167,41 @@ export default function SeatDialog({
     const { signal } = controller;
     let timer: ReturnType<typeof setTimeout>;
     let attempts = 0;
+
     async function check(id: string) {
       if (!document.hidden) {
         try {
           const latest = await api("bookings/" + id, bookingContract, {
-            session: true, signal,
+            session: true,
+            signal,
           });
           if (signal.aborted) return;
           if (latest.status === "HOLD_EXPIRED") {
             setPayment("expired");
             return;
           }
-          if (["PAYMENT_SUCCESS", "BOOKING_REQUESTED", "BOOKING_UNKNOWN",
-              "BOOKING_FAILED", "REFUND_PENDING", "REFUNDED", "CONFIRMED"].includes(latest.status)) {
+          if (
+            [
+              "PAYMENT_SUCCESS",
+              "BOOKING_REQUESTED",
+              "BOOKING_UNKNOWN",
+              "BOOKING_FAILED",
+              "REFUND_PENDING",
+              "REFUNDED",
+              "CONFIRMED",
+            ].includes(latest.status)
+          ) {
             void client.invalidateQueries({ queryKey: ["session"] });
             setPayment("check");
             router.push("/bookings/" + id + "?live=1");
             return;
           }
-        } catch {
-          // Transient network errors leave the manual verification action available.
-        }
+        } catch {}
         attempts++;
       }
-      if (!signal.aborted) timer = setTimeout(() => void check(id), attempts < 5 ? 3000 : 15000);
+      if (!signal.aborted) {
+        timer = setTimeout(() => void check(id), attempts < 5 ? 3000 : 15000);
+      }
     }
     timer = setTimeout(() => void check(order.booking.id), 3000);
     return () => {
@@ -338,7 +213,9 @@ export default function SeatDialog({
   function select(seat: Seat) {
     const exists = selected.some((item) => item.seat_no === seat.seat_no);
     if (!exists && selected.length >= maxAllowedSeats) {
-      setSeatMessage(`You can choose up to ${maxAllowedSeats} seats per booking.`);
+      setSeatMessage(
+        `You can choose up to ${maxAllowedSeats} seats per booking.`,
+      );
       return;
     }
     setSeatMessage("");
@@ -354,21 +231,43 @@ export default function SeatDialog({
     requestAnimationFrame(() => heading.current?.focus());
   }
 
-  async function retryVerification(current: Order, receipt: NonNullable<typeof lastReceipt>) {
+  async function verifyOrder(
+    current: Order,
+    quickCheck = false,
+  ): Promise<boolean> {
     setPayment("verifying");
     setError(undefined);
     try {
-      const result = await verifyReceipt(current, receipt);
+      const result = await verifyOrderPayment(current, {
+        maxAttempts: quickCheck ? 2 : 14,
+        intervalMs: quickCheck ? 1500 : 2500,
+      });
       void client.invalidateQueries({ queryKey: ["session"] });
-      if (result.status !== "FAILED") {
+      if (
+        result.status === "SUCCESS" ||
+        result.status === "BOOKING_UNKNOWN" ||
+        result.status === "BOOKING_FAILED" ||
+        result.booking?.status === "PAYMENT_SUCCESS" ||
+        result.booking?.status === "BOOKING_REQUESTED" ||
+        result.booking?.status === "CONFIRMED"
+      ) {
         setPayment("check");
         router.push("/bookings/" + current.booking.id + "?live=1");
-      } else {
-        setPayment("failed");
+        return true;
       }
+      if (result.status === "FAILED") {
+        setPaymentFailureReason(
+          "Payment was declined or expired. Check before retrying.",
+        );
+        setPayment("failed");
+        return false;
+      }
+      setPayment(quickCheck ? "dismissed" : "verify_failed");
+      return false;
     } catch (err) {
       setError(err);
       setPayment("verify_failed");
+      return false;
     }
   }
 
@@ -381,34 +280,45 @@ export default function SeatDialog({
     }
     if (Date.parse(current.expiresAt) <= Date.now()) {
       setPayment("expired");
-      setError(new Error("The seat hold has expired. Please start a new seat selection."));
+      setError(
+        new Error(
+          "The seat hold has expired. Please start a new seat selection.",
+        ),
+      );
       return;
     }
+
     setPaymentFailureReason("");
     setPayment("gateway");
     try {
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       );
-      await openCheckout(
-        current.paymentIntent,
-        (receipt) => {
-          setLastReceipt(receipt);
-          void retryVerification(current, receipt);
-        },
-        () =>
-          setPayment((state) => (state === "gateway" ? "dismissed" : state)),
-        (failure) => {
-          setPaymentFailureReason(
-            failure.description ||
-              failure.reason ||
-              "Payment failed at the bank or UPI app. Please retry.",
-          );
-          setPayment("failed");
-        },
-      );
-    } catch (error) {
-      setError(error);
+      const outcome = await openCashfreeCheckout(current.paymentIntent, {
+        kind: "booking",
+        bookingId: current.booking.id,
+      });
+
+      if (outcome.outcome === "redirected") {
+        setPayment("verifying");
+        return;
+      }
+      if (outcome.outcome === "completed") {
+        await verifyOrder(current, false);
+        return;
+      }
+      if (outcome.outcome === "error") {
+        setPaymentFailureReason(
+          outcome.message ||
+            "Payment did not complete. Check booking status before retrying.",
+        );
+        setPayment("failed");
+        return;
+      }
+      // Modal dismissed — run quick status check in case payment was captured just before close
+      await verifyOrder(current, true);
+    } catch (err) {
+      setError(err);
       setPayment("dismissed");
     }
   }
@@ -421,8 +331,9 @@ export default function SeatDialog({
       !selected.length ||
       uncertain ||
       order
-    )
+    ) {
       return;
+    }
     active.current = true;
     setPayment("starting");
     setError(undefined);
@@ -438,18 +349,29 @@ export default function SeatDialog({
       );
       setOrder(current);
       await launch(current);
-    } catch (error) {
-      const unknown = error instanceof ApiError && error.uncertain;
-      if (error instanceof ApiError && error.status === 401)
+    } catch (err) {
+      const unknown = err instanceof ApiError && err.uncertain;
+      if (err instanceof ApiError && err.status === 401) {
         void session.refetch();
+      }
       setUncertain(unknown);
-      setError(error);
+      setError(err);
       setPayment("idle");
-      if (unknown)
+      if (unknown) {
         void client.invalidateQueries({ queryKey: ["session", "bookings"] });
+      }
     } finally {
       active.current = false;
     }
+  }
+
+  function resetExpiredSeatSelection() {
+    setOrder(undefined);
+    setPayment("idle");
+    setError(undefined);
+    setSelected([]);
+    setStep(0);
+    void seatQuery.refetch();
   }
 
   const payableFooter =
@@ -467,7 +389,9 @@ export default function SeatDialog({
         if (open || busy || payment === "gateway") return;
         if (
           order &&
-          (payment === "verify_failed" || payment === "dismissed" || payment === "failed") &&
+          (payment === "verify_failed" ||
+            payment === "dismissed" ||
+            payment === "failed") &&
           typeof window !== "undefined" &&
           !window.confirm(
             t(
@@ -548,14 +472,10 @@ export default function SeatDialog({
                       className="rb-step-btn"
                       onClick={() => move(index as 0 | 1 | 2)}
                     >
-                      {completed && <Check size={14} aria-hidden />}
                       <span>{label}</span>
                     </button>
                   ) : (
-                    <span className="rb-step-label">
-                      {completed && <Check size={14} aria-hidden />}
-                      <span>{label}</span>
-                    </span>
+                    <span className="rb-step-label">{label}</span>
                   )}
                 </li>
               );
@@ -596,6 +516,7 @@ export default function SeatDialog({
                       <SeatMap
                         seats={seatQuery.data.Layout}
                         selected={selected}
+                        uniqFares={seatQuery.data.UniqFares}
                         toggle={select}
                       />
                       <div className="rb-seat-legend-table">
@@ -604,11 +525,15 @@ export default function SeatDialog({
                           <span data-legend="available">
                             {t("Available", "उपलब्ध")}
                           </span>
-                          <span data-legend="selected">{t("Selected", "चयनित")}</span>
+                          <span data-legend="selected">
+                            {t("Selected", "चयनित")}
+                          </span>
                           <span data-legend="women">
                             {t("Women only", "केवल महिला")}
                           </span>
-                          <span data-legend="men">{t("Men only", "केवल पुरुष")}</span>
+                          <span data-legend="men">
+                            {t("Men only", "केवल पुरुष")}
+                          </span>
                           <span data-legend="sold">{t("Sold", "बिक चुकी")}</span>
                         </div>
                       </div>
@@ -633,7 +558,9 @@ export default function SeatDialog({
                         )}
                         <h3>{bus.CompanyName}</h3>
                         <p className="muted">
-                          {departureTime(bus.DepartureTime)} – {departureTime(bus.ArrivalTime)} · {dateLabel(trip.journeyDate)} · {bus.BusTypeName}
+                          {departureTime(bus.DepartureTime)} –{" "}
+                          {departureTime(bus.ArrivalTime)} ·{" "}
+                          {dateLabel(trip.journeyDate)} · {bus.BusTypeName}
                         </p>
                       </div>
                     </div>
@@ -765,12 +692,16 @@ export default function SeatDialog({
                         <ul className="rb-stop-timeline">
                           {pick.map((p) => (
                             <li key={p.PickupCode}>
-                              <strong className="rb-tl-time">{departureTime(p.PickupTime)}</strong>
+                              <strong className="rb-tl-time">
+                                {departureTime(p.PickupTime)}
+                              </strong>
                               <span className="rb-tl-dot" aria-hidden />
                               <div>
                                 <strong>{p.PickupName}</strong>
                                 {(p.Address || p.Landmark) && (
-                                  <small className="muted">{p.Address || p.Landmark}</small>
+                                  <small className="muted">
+                                    {p.Address || p.Landmark}
+                                  </small>
                                 )}
                               </div>
                             </li>
@@ -784,12 +715,16 @@ export default function SeatDialog({
                         <ul className="rb-stop-timeline">
                           {drop.map((d) => (
                             <li key={d.DropoffCode}>
-                              <strong className="rb-tl-time">{departureTime(d.DropoffTime)}</strong>
+                              <strong className="rb-tl-time">
+                                {departureTime(d.DropoffTime)}
+                              </strong>
                               <span className="rb-tl-dot" aria-hidden />
                               <div>
                                 <strong>{d.DropoffName}</strong>
                                 {(d.Address || d.Landmark) && (
-                                  <small className="muted">{d.Address || d.Landmark}</small>
+                                  <small className="muted">
+                                    {d.Address || d.Landmark}
+                                  </small>
                                 )}
                               </div>
                             </li>
@@ -862,9 +797,19 @@ export default function SeatDialog({
             {step === 1 && (
               <div className="stack">
                 <div className="rb-stops-head">
-                  <h2 ref={heading} tabIndex={-1}>
-                    {t("Choose your stops", "अपने स्टॉप चुनें")}
-                  </h2>
+                  <div>
+                    <h2 ref={heading} tabIndex={-1}>
+                      {t("Choose your stops", "अपने स्टॉप चुनें")}
+                    </h2>
+                    {(!pickup || !dropoff) && (
+                      <p className="muted">
+                        {t(
+                          "Select both a boarding point and a dropping point to proceed.",
+                          "आगे बढ़ने के लिए बोर्डिंग और ड्रॉपिंग पॉइंट चुनें।",
+                        )}
+                      </p>
+                    )}
+                  </div>
                   <div className="rb-stop-search">
                     <Search size={15} aria-hidden />
                     <input
@@ -998,12 +943,12 @@ export default function SeatDialog({
                     <p role="status" className="notice">
                       {payment === "verifying"
                         ? t(
-                            "Verifying your payment…",
-                            "भुगतान सत्यापित किया जा रहा है…",
+                            "Verifying payment with Cashfree… This can take a few seconds.",
+                            "Cashfree से भुगतान सत्यापित किया जा रहा है…",
                           )
                         : t(
-                            "Holding seats and creating your booking…",
-                            "सीटें होल्ड की जा रही हैं…",
+                            "Holding seats and preparing Cashfree checkout…",
+                            "सीटें होल्ड की जा रही हैं और Cashfree चेकआउट तैयार हो रहा है…",
                           )}
                     </p>
                   )}
@@ -1024,11 +969,7 @@ export default function SeatDialog({
                       <p>
                         <strong>Booking {order.booking.bookingNumber}</strong>
                         {order.paymentIntent && (
-                          <>
-                            {" "}
-                            ·{" "}
-                            {fare(order.paymentIntent.sdkPayload.amount / 100)}
-                          </>
+                          <> · {fare(order.paymentIntent.amount)}</>
                         )}
                         {holdSecondsLeft !== null && !finished && (
                           <span className="muted">
@@ -1043,23 +984,25 @@ export default function SeatDialog({
                           </span>
                         )}
                       </p>
-                      {payment === "verify_failed" && lastReceipt && (
+
+                      {payment === "verify_failed" && (
                         <div className="stack">
                           <p className="muted">
                             {t(
-                              "Your payment may have completed, but confirmation could not be verified yet.",
-                              "भुगतान पूरा हो सकता है, लेकिन अभी तक पुष्टि नहीं हो सकी।",
+                              "Your Cashfree payment is still confirming or pending verification.",
+                              "आपका Cashfree भुगतान अभी सत्यापन के लिए लंबित है।",
                             )}
                           </p>
                           <button
                             type="button"
                             className="button secondary pill-btn"
-                            onClick={() => void retryVerification(order, lastReceipt)}
+                            onClick={() => void verifyOrder(order, false)}
                           >
-                            {t("Retry verification", "सत्यापन पुनः प्रयास करें")}
+                            {t("Check payment status", "भुगतान स्थिति जांचें")}
                           </button>
                         </div>
                       )}
+
                       {payment === "failed" && (
                         <div className="stack">
                           <p className="field-error" role="alert">
@@ -1078,18 +1021,32 @@ export default function SeatDialog({
                               void launch(order);
                             }}
                           >
-                            {t("Retry payment", "भुगतान पुनः प्रयास करें")}
+                            {t(
+                              "Retry Cashfree payment",
+                              "Cashfree भुगतान पुनः प्रयास करें",
+                            )}
                           </button>
                         </div>
                       )}
+
                       {payment === "expired" && (
-                        <p className="field-error" role="alert">
-                          {t(
-                            "Your seat hold expired before payment completed. Please close and select seats again.",
-                            "भुगतान पूरा होने से पहले आपका सीट होल्ड समाप्त हो गया।",
-                          )}
-                        </p>
+                        <div className="stack">
+                          <p className="field-error" role="alert">
+                            {t(
+                              "Your seat hold expired before payment completed.",
+                              "भुगतान पूरा होने से पहले आपका सीट होल्ड समाप्त हो गया।",
+                            )}
+                          </p>
+                          <button
+                            type="button"
+                            className="button primary pill-btn"
+                            onClick={resetExpiredSeatSelection}
+                          >
+                            {t("Select seats again", "फिर से सीट चुनें")}
+                          </button>
+                        </div>
                       )}
+
                       {finished && (
                         <p className="notice">
                           <CheckCircle2 size={18} aria-hidden />
@@ -1104,12 +1061,13 @@ export default function SeatDialog({
                               )}
                         </p>
                       )}
+
                       {cancelled && (
                         <>
                           <p className="muted">
                             {t(
-                              "Checkout closed or could not open. You can reopen the same order before the seat hold expires.",
-                              "चेकआउट बंद हो गया। सीट होल्ड समाप्त होने से पहले आप इसे फिर खोल सकते हैं।",
+                              "Cashfree checkout closed before completion. You can reopen the same order before the seat hold expires.",
+                              "Cashfree चेकआउट बंद हो गया। सीट होल्ड समाप्त होने से पहले आप इसे फिर खोल सकते हैं।",
                             )}
                           </p>
                           <button
@@ -1121,10 +1079,14 @@ export default function SeatDialog({
                               void launch(order);
                             }}
                           >
-                            {t("Reopen payment checkout", "भुगतान फिर से खोलें")}
+                            {t(
+                              "Reopen Cashfree checkout",
+                              "Cashfree चेकआउट फिर से खोलें",
+                            )}
                           </button>
                         </>
                       )}
+
                       <Link
                         className="button primary pill-btn"
                         href={"/bookings/" + order.booking.id}
@@ -1135,7 +1097,7 @@ export default function SeatDialog({
                   )}
                 </div>
 
-                {/* Right Sticky Trip Summary Card (RedBus paymentDetails style) */}
+                {/* Right Sticky Trip Summary Card */}
                 {!order && (
                   <aside className="rb-trip-summary">
                     <div className="rb-trip-card">

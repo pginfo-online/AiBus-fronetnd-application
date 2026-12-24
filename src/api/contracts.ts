@@ -96,10 +96,14 @@ export const chart = z.object({
   CancellationPolicy: z.array(cancellationPolicyItem).optional(),
   NonRefundable: z.boolean().optional(),
   MaxAllowedSeats: z.number().int().positive().optional(),
+  UniqFares: z.array(money).optional(),
+  GstEnabled: z.boolean().optional(),
+  SuretyScore: z.number().optional(),
 });
 
 export const profile = z.object({
   id: z.uuid(),
+  email: nullableText,
   firstName: nullableText,
   lastName: nullableText,
   phone: nullableText,
@@ -155,6 +159,21 @@ export const hold = z.object({
   totalFare: money,
 });
 
+const stopSnapshot = z
+  .object({
+    code: z.union([z.string(), z.number()]).transform(String).optional(),
+    name: nullableText,
+    time: nullableText,
+    address: nullableText,
+    landmark: nullableText,
+    contact: nullableText,
+    departureDateTime: nullableText,
+    arrivalDateTime: nullableText,
+  })
+  .passthrough()
+  .nullish()
+  .catch(undefined);
+
 export const booking = z.object({
   id: z.uuid(),
   bookingNumber: label,
@@ -167,18 +186,25 @@ export const booking = z.object({
   totalFare: decimal,
   baseFare: decimal.optional(),
   serviceTax: decimal.optional(),
+  operatorGst: decimal.optional(),
+  convenienceFee: decimal.optional(),
   discountAmount: decimal.optional(),
   walletAmount: decimal.optional(),
+  confirmedAt: nullableText,
   cancelledAt: nullableText,
+  createdAt: nullableText,
+  updatedAt: nullableText,
   providerTicketNo: nullableText,
   providerPnrNo: nullableText,
   contactName: nullableText,
   contactEmail: nullableText,
   contactPhone: nullableText,
-  pickupSnapshot: z.object({
-    address: nullableText,
-    landmark: nullableText,
-  }).nullish().catch(undefined),
+  cancellationPolicy: z
+    .array(cancellationPolicyItem)
+    .nullish()
+    .catch(undefined),
+  pickupSnapshot: stopSnapshot,
+  dropoffSnapshot: stopSnapshot,
   pickupLocation: nullableText,
   dropoffLocation: nullableText,
   pickupTime: nullableText,
@@ -195,6 +221,8 @@ export const booking = z.object({
       z.object({
         seatNo: label,
         fareTotal: decimal.optional(),
+        fareBase: decimal.optional(),
+        fareTax: decimal.optional(),
         cancelledAt: nullableText,
       }),
     )
@@ -218,6 +246,9 @@ export const booking = z.object({
         seatNos: z.array(z.string()),
         refundAmount: decimal,
         chargeAmt: decimal.optional(),
+        chargePct: decimal.optional(),
+        createdAt: nullableText,
+        lastError: nullableText,
       }),
     )
     .optional(),
@@ -228,6 +259,9 @@ export const booking = z.object({
         amount: decimal,
         status: label,
         destination: label,
+        gatewayRefundId: nullableText,
+        completedAt: nullableText,
+        reason: nullableText,
       }),
     )
     .optional(),
@@ -237,11 +271,14 @@ export const booking = z.object({
         id: label,
         merchantTxnId: label,
         gateway: label,
+        paymentMethod: nullableText,
         gatewayOrderId: nullableText,
         gatewayPaymentId: nullableText,
         amount: decimal,
         status: label,
-        createdAt: z.string().optional(),
+        webhookVerified: z.boolean().optional(),
+        createdAt: nullableText,
+        updatedAt: nullableText,
       }),
     )
     .optional(),
@@ -252,23 +289,28 @@ export const bookingPage = z.object({
   nextCursor: z.uuid().nullable(),
 });
 
+export const cashfreeSdkPayload = z.object({
+  orderId: z.string().regex(/^[a-zA-Z0-9_-]{3,45}$/),
+  paymentSessionId: z.string().min(1),
+  environment: z.enum(["sandbox", "production"]),
+});
+
+export const cashfreePaymentIntent = z.object({
+  paymentId: z.string().optional(),
+  gateway: z.literal("CASHFREE"),
+  merchantTxnId: z.string().regex(/^[a-zA-Z0-9_-]{3,45}$/),
+  gatewayOrderId: z.string().regex(/^[a-zA-Z0-9_-]{3,45}$/),
+  amount: money.refine((n) => n >= 1, "Minimum Cashfree amount is ₹1"),
+  currency: z.literal("INR"),
+  paymentUrl: z.string().optional(),
+  expiresAt: z.string().optional(),
+  sdkPayload: cashfreeSdkPayload,
+});
+
 export const checkout = z.object({
   confirmed: z.boolean().optional(),
   booking: booking.pick({ id: true, bookingNumber: true, status: true }),
-  paymentIntent: z
-    .object({
-      gateway: z.literal("RAZORPAY"),
-      merchantTxnId: label,
-      gatewayOrderId: z.string().regex(/^order_[a-zA-Z0-9]+$/),
-      sdkPayload: z.object({
-        key: z.string().regex(/^rzp_(test|live)_[A-Za-z0-9]+$/),
-        amount: z.number().int().positive(),
-        currency: z.literal("INR"),
-        name: label,
-        order_id: label,
-      }),
-    })
-    .nullish(),
+  paymentIntent: cashfreePaymentIntent.nullish(),
 });
 
 export const walletTransaction = z.object({
@@ -288,28 +330,60 @@ export const walletSummary = z.object({
 });
 
 export const walletTopupIntent = z.object({
-  merchantTxnId: label,
-  gatewayOrderId: z.string().regex(/^order_[a-zA-Z0-9]+$/),
-  amount: money,
+  merchantTxnId: z.string().regex(/^[a-zA-Z0-9_-]{3,45}$/),
+  gatewayOrderId: z.string().regex(/^[a-zA-Z0-9_-]{3,45}$/),
+  amount: money.refine((n) => n >= 10, "Minimum top-up is ₹10"),
   currency: z.literal("INR"),
-  gateway: z.literal("RAZORPAY"),
-  sdkPayload: z.object({
-    key: z.string().regex(/^rzp_(test|live)_[A-Za-z0-9]+$/),
-    amount: z.number().int().positive(),
-    currency: z.literal("INR"),
-    name: label,
-    order_id: label,
-  }),
+  gateway: z.literal("CASHFREE"),
+  sdkPayload: cashfreeSdkPayload,
+});
+
+export const verifyPaymentResult = z.object({
+  status: z.string(),
+  payment: z
+    .object({
+      id: z.string(),
+      status: z.string(),
+      gateway: z.string(),
+      amount: z.number(),
+      gatewayPaymentId: z.string().nullable().optional(),
+    })
+    .optional(),
+  booking: z
+    .object({
+      id: z.string(),
+      status: z.string(),
+      bookingNumber: z.string().optional(),
+      providerTicketNo: z.string().nullable().optional(),
+      providerPnrNo: z.string().nullable().optional(),
+    })
+    .optional(),
 });
 
 export const cancellationQuote = z.object({
   IsCancellable: z.boolean(),
   RefundAmount: money.optional(),
   CancellationCharge: money.optional(),
+  ChargePct: z.number().optional(),
+  Message: nullableText,
 });
 
 export const cancellationResult = z.object({
-  cancellation: z.object({ status: label }),
+  cancellation: z.object({
+    id: z.string().optional(),
+    status: label,
+    refundAmount: decimal.optional(),
+    chargeAmt: decimal.optional(),
+  }),
+  walletCredited: z.boolean().optional(),
+  refund: z
+    .object({
+      id: z.string(),
+      amount: decimal,
+      status: label,
+      destination: label,
+    })
+    .nullish(),
 });
 
 export const resendTicketResult = z.object({

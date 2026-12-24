@@ -9,6 +9,7 @@ import {
   BedDouble,
   BusFront,
   ChevronLeft,
+  ChevronRight,
   Clock,
   Filter,
   MapPin,
@@ -22,6 +23,7 @@ import {
   Ticket,
   Wifi,
   Wind,
+  X,
 } from "lucide-react";
 import { api } from "@/src/api/client";
 import { results, type Bus } from "@/src/api/contracts";
@@ -37,6 +39,7 @@ import {
   fare,
   formatDuration,
   journeyQuery,
+  shiftDate,
   shortDateLabel,
   sortOptions,
   timeBucket,
@@ -164,16 +167,15 @@ function BusCard({
       className="rb-bus-card"
       onClick={(event) => {
         const target = event.target as HTMLElement | null;
-        if (target?.closest("button, a, summary, details, input, label")) return;
+        if (target?.closest("button, a, summary, details, input, label"))
+          return;
         if (!closed && bus.AvailableSeats > 0 && viewSeatsBtn.current) {
           onPick(viewSeatsBtn.current);
         }
       }}
     >
       <div className="rb-bus-card-badges">
-        <span className="rb-badge neutral">
-          {t("Direct Bus", "सीधी बस")}
-        </span>
+        <span className="rb-badge neutral">{t("Direct Bus", "सीधी बस")}</span>
         {bus.IsPremium && (
           <span className="rb-badge primo">
             <Sparkles size={12} aria-hidden />
@@ -225,15 +227,7 @@ function BusCard({
             )}
           </div>
           <p className="muted rb-bus-type">{bus.BusTypeName}</p>
-          {bus.Amenities && bus.Amenities.length > 0 && (
-            <div className="rb-bus-amenity-preview">
-              <Wifi size={13} aria-hidden />
-              <span>{bus.Amenities.slice(0, 3).join(" · ")}</span>
-              {bus.Amenities.length > 3 && (
-                <span>+{bus.Amenities.length - 3}</span>
-              )}
-            </div>
-          )}
+  
         </div>
 
         <div className="rb-bus-timeline">
@@ -241,9 +235,9 @@ function BusCard({
             <strong className="rb-time-big">
               {departureTime(bus.DepartureTime)}
             </strong>
-            <small className="muted">
+            {/* <small className="muted">
               {bus.BoardingPoints[0]?.PickupName || journeyData.from}
-            </small>
+            </small> */}
           </div>
           <div className="rb-duration-col">
             <span className="rb-duration-label">
@@ -261,9 +255,9 @@ function BusCard({
                 <span className="rb-next-day">+{shortDateLabel(arrDay)}</span>
               )}
             </div>
-            <small className="muted">
+            {/* <small className="muted">
               {bus.DroppingPoints[0]?.DropoffName || journeyData.to}
-            </small>
+            </small> */}
           </div>
         </div>
 
@@ -464,14 +458,19 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
     const onScroll = () => {
       const y = window.scrollY;
       setSrpDock({
-        docked: y >= 120 ? true : y <= 60 ? false : useSrpDock.getState().docked,
+        docked:
+          y >= 120 ? true : y <= 60 ? false : useSrpDock.getState().docked,
       });
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       window.removeEventListener("scroll", onScroll);
-      setSrpDock({ docked: false, journey: null, onOpenMobileModify: undefined });
+      setSrpDock({
+        docked: false,
+        journey: null,
+        onOpenMobileModify: undefined,
+      });
     };
   }, [trip, today, setSrpDock]);
 
@@ -686,6 +685,42 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
             </div>
           </div>
 
+          <div
+            className="ab-day-switcher"
+            role="group"
+            aria-label={t("Change journey date", "यात्रा तिथि बदलें")}
+          >
+            <button
+              type="button"
+              className="ab-day-btn"
+              disabled={j.journeyDate <= today}
+              onClick={() => {
+                const updated = new URLSearchParams(params);
+                updated.set("journeyDate", shiftDate(j.journeyDate, -1));
+                router.push(`${pathname}?${updated}`);
+              }}
+              aria-label={t("Previous day", "पिछला दिन")}
+            >
+              <ChevronLeft size={15} aria-hidden />
+              <span>{t("Prev", "पिछला")}</span>
+            </button>
+            <span className="ab-day-current">
+              {shortDateLabel(j.journeyDate)}
+            </span>
+            <button
+              type="button"
+              className="ab-day-btn"
+              onClick={() => {
+                const updated = new URLSearchParams(params);
+                updated.set("journeyDate", shiftDate(j.journeyDate, 1));
+                router.push(`${pathname}?${updated}`);
+              }}
+              aria-label={t("Next day", "अगला दिन")}
+            >
+              <span>{t("Next", "अगला")}</span>
+              <ChevronRight size={15} aria-hidden />
+            </button>
+          </div>
         </div>
 
         {/* Inline Hero Search Bar (smoothly docks into top navbar on scroll down) */}
@@ -858,8 +893,12 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                     }
                   >
                     <ShieldCheck size={14} aria-hidden />
-                    <span className="rb-chip-label">{t("Refundable", "रिफंड योग्य")}</span>
-                    <small className="rb-chip-count">({counts.refundable})</small>
+                    <span className="rb-chip-label">
+                      {t("Refundable", "रिफंड योग्य")}
+                    </span>
+                    <small className="rb-chip-count">
+                      ({counts.refundable})
+                    </small>
                   </button>
                   <button
                     type="button"
@@ -947,7 +986,9 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                     }
                   >
                     <Navigation size={14} aria-hidden />
-                    <span className="rb-chip-label">{t("Live Tracking", "लाइव ट्रैकिंग")}</span>
+                    <span className="rb-chip-label">
+                      {t("Live Tracking", "लाइव ट्रैकिंग")}
+                    </span>
                     <small className="rb-chip-count">({counts.gps})</small>
                   </button>
                   <button
@@ -1166,7 +1207,9 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                   <div className="rb-check-list">
                     {facets.boardings
                       .filter(([name]) =>
-                        name.toLowerCase().includes(boardingSearch.toLowerCase()),
+                        name
+                          .toLowerCase()
+                          .includes(boardingSearch.toLowerCase()),
                       )
                       .map(([name, cnt]) => (
                         <label key={name} className="rb-check-row">
@@ -1204,7 +1247,9 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                   <div className="rb-check-list">
                     {facets.droppings
                       .filter(([name]) =>
-                        name.toLowerCase().includes(droppingSearch.toLowerCase()),
+                        name
+                          .toLowerCase()
+                          .includes(droppingSearch.toLowerCase()),
                       )
                       .map(([name, cnt]) => (
                         <label key={name} className="rb-check-row">
@@ -1257,26 +1302,30 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
           <div className="stack">
             <div className="rb-sort-bar panel">
               <strong className="rb-sort-count">
-                {filteredBuses.length}{" "}
-                {filteredBuses.length === 1
-                  ? t("bus found", "बस मिली")
-                  : t("buses found", "बसें मिलीं")}
+                {query.isPending
+                  ? t("Searching buses…", "बसें खोज रहे हैं…")
+                  : `${filteredBuses.length} ${
+                      filteredBuses.length === 1
+                        ? t("bus found", "बस मिली")
+                        : t("buses found", "बसें मिलीं")
+                    }`}
               </strong>
-              {/* <span className="rb-sort-label">{t("Sort by:", "क्रम:")}</span>
+              <span className="rb-sort-label">{t("Sort by:", "क्रम:")}</span>
               <div className="rb-sort-pills">
                 {(
                   [
                     [undefined, t("Recommended", "सुझावित")],
-                    ["fare_asc", t("Price: Low to High", "सबसे सस्ता")],
-                    ["fare_desc", t("Price: High to Low", "सबसे महंगा")],
-                    ["departure_asc", t("Earliest Departure", "जल्दी प्रस्थान")],
-                    ["departure_desc", t("Latest Departure", "देर से प्रस्थान")],
+                    ["fare_asc", t("Cheapest", "सबसे सस्ता")],
+                    ["fare_desc", t("Highest fare", "सबसे महंगा")],
+                    ["departure_asc", t("Earliest", "जल्दी प्रस्थान")],
+                    ["departure_desc", t("Latest", "देर से प्रस्थान")],
                     ["duration_asc", t("Fastest", "सबसे तेज़")],
                   ] as const
                 ).map(([key, label]) => (
                   <button
                     key={label}
                     type="button"
+                    aria-pressed={filters.sortBy === key}
                     className={
                       filters.sortBy === key
                         ? "rb-sort-pill active"
@@ -1287,9 +1336,9 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                     {label}
                   </button>
                 ))}
-              </div> */}
-              <label className="sr-only">
-                {t("Sort by", "क्रमबद्ध करें")}
+              </div>
+              <label className="ab-sort-select-mobile">
+                <span className="sr-only">{t("Sort by", "क्रमबद्ध करें")}</span>
                 <select
                   value={filters.sortBy ?? ""}
                   onChange={(e) =>
@@ -1300,16 +1349,153 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                     })
                   }
                 >
-                  <option value="">Recommended</option>
-                  <option value="fare_asc">Lowest fare</option>
-                  <option value="fare_desc">Highest fare</option>
-                  <option value="departure_asc">Earliest departure</option>
-                  <option value="departure_desc">Latest departure</option>
-                  <option value="duration_asc">Shortest duration</option>
+                  <option value="">{t("Recommended", "सुझावित")}</option>
+                  <option value="fare_asc">
+                    {t("Lowest fare", "सबसे सस्ता")}
+                  </option>
+                  <option value="fare_desc">
+                    {t("Highest fare", "सबसे महंगा")}
+                  </option>
+                  <option value="departure_asc">
+                    {t("Earliest departure", "जल्दी प्रस्थान")}
+                  </option>
+                  <option value="departure_desc">
+                    {t("Latest departure", "देर से प्रस्थान")}
+                  </option>
+                  <option value="duration_asc">
+                    {t("Shortest duration", "सबसे तेज़")}
+                  </option>
                 </select>
               </label>
             </div>
 
+            {(activeClientFilterCount > 0 ||
+              filters.isAC ||
+              filters.isSleeper ||
+              filters.operator ||
+              filters.minFare ||
+              filters.maxFare) && (
+              <div
+                className="ab-active-filters"
+                aria-label={t("Active filters", "सक्रिय फ़िल्टर")}
+              >
+                {filters.isAC && (
+                  <button
+                    type="button"
+                    className="ab-active-chip"
+                    onClick={() =>
+                      applyUrlFilters({ ...filters, isAC: undefined })
+                    }
+                  >
+                    <span>{filters.isAC === "true" ? "AC" : "Non-AC"}</span>
+                    <X size={12} aria-hidden />
+                  </button>
+                )}
+                {filters.isSleeper && (
+                  <button
+                    type="button"
+                    className="ab-active-chip"
+                    onClick={() =>
+                      applyUrlFilters({ ...filters, isSleeper: undefined })
+                    }
+                  >
+                    <span>
+                      {filters.isSleeper === "true" ? "Sleeper" : "Seater"}
+                    </span>
+                    <X size={12} aria-hidden />
+                  </button>
+                )}
+                {filters.operator && (
+                  <button
+                    type="button"
+                    className="ab-active-chip"
+                    onClick={() =>
+                      applyUrlFilters({ ...filters, operator: undefined })
+                    }
+                  >
+                    <span>{filters.operator}</span>
+                    <X size={12} aria-hidden />
+                  </button>
+                )}
+                {clientFilters.onlyFreeCancel && (
+                  <button
+                    type="button"
+                    className="ab-active-chip"
+                    onClick={() =>
+                      setClientFilters((f) => ({ ...f, onlyFreeCancel: false }))
+                    }
+                  >
+                    <span>{t("Refundable", "रिफंड योग्य")}</span>
+                    <X size={12} aria-hidden />
+                  </button>
+                )}
+                {clientFilters.onlyGps && (
+                  <button
+                    type="button"
+                    className="ab-active-chip"
+                    onClick={() =>
+                      setClientFilters((f) => ({ ...f, onlyGps: false }))
+                    }
+                  >
+                    <span>GPS</span>
+                    <X size={12} aria-hidden />
+                  </button>
+                )}
+                {clientFilters.onlyPrimo && (
+                  <button
+                    type="button"
+                    className="ab-active-chip"
+                    onClick={() =>
+                      setClientFilters((f) => ({ ...f, onlyPrimo: false }))
+                    }
+                  >
+                    <span>Primo</span>
+                    <X size={12} aria-hidden />
+                  </button>
+                )}
+                {clientFilters.depBuckets.map((b) => (
+                  <button
+                    key={"dep-" + b}
+                    type="button"
+                    className="ab-active-chip"
+                    onClick={() =>
+                      setClientFilters((f) => ({
+                        ...f,
+                        depBuckets: toggleItem(f.depBuckets, b),
+                      }))
+                    }
+                  >
+                    <span>
+                      Dep: {t(bucketLabels[b].en, bucketLabels[b].hi)}
+                    </span>
+                    <X size={12} aria-hidden />
+                  </button>
+                ))}
+                {clientFilters.operators.map((op) => (
+                  <button
+                    key={"op-" + op}
+                    type="button"
+                    className="ab-active-chip"
+                    onClick={() =>
+                      setClientFilters((f) => ({
+                        ...f,
+                        operators: toggleItem(f.operators, op),
+                      }))
+                    }
+                  >
+                    <span>{op}</span>
+                    <X size={12} aria-hidden />
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={clearAllFilters}
+                >
+                  {t("Clear all", "सभी हटाएँ")}
+                </button>
+              </div>
+            )}
 
             {query.isPending ? (
               <Skeleton

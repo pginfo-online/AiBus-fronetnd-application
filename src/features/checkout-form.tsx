@@ -8,6 +8,7 @@ import {
   BadgePercent,
   CheckCircle2,
   ShieldCheck,
+  Sparkles,
   Ticket,
   Wallet,
   X,
@@ -15,6 +16,7 @@ import {
 import { api, ApiError } from "@/src/api/client";
 import {
   couponValidation,
+  offer,
   passenger,
   type Bus,
   type profile,
@@ -22,6 +24,7 @@ import {
 } from "@/src/api/contracts";
 import { Problem } from "@/src/components/state";
 import { useText } from "@/src/components/providers";
+import { normalizePhone } from "./auth";
 import {
   daysAhead,
   fare,
@@ -44,7 +47,11 @@ const contact = z
     phone: z
       .string()
       .trim()
-      .regex(/^\+?[1-9]\d{7,14}$/, "Enter a valid phone number."),
+      .transform((v) => normalizePhone(v))
+      .refine(
+        (v) => /^[6-9]\d{9}$/.test(v),
+        "Enter a valid 10-digit mobile number.",
+      ),
     state: z.string().optional(),
     couponCode: z.string().trim().max(100),
     useWallet: z.boolean().optional(),
@@ -150,6 +157,16 @@ export function CheckoutForm({
   const [couponBusy, setCouponBusy] = useState(false);
   const [couponError, setCouponError] = useState<string | null>(null);
 
+  const offersQuery = useQuery({
+    queryKey: ["offers", "checkout", 6],
+    staleTime: 60_000,
+    queryFn: ({ signal }) =>
+      api("offers", z.array(offer), {
+        signal,
+        query: { category: "Bus", limit: 6, page: 1 },
+      }),
+  });
+
   const totalSeatFare = sumFares(seats.map((s) => s.total_fare));
   const walletBalance = Number(account.walletBalance ?? 0);
 
@@ -161,7 +178,10 @@ export function CheckoutForm({
         ctx.addIssue({
           code: "custom",
           path: ["passengers", i, "gender"],
-          message: "Choose a passenger eligible for this seat.",
+          message:
+            restriction === "F"
+              ? "This seat is reserved for female travellers."
+              : "This seat is reserved for male travellers.",
         });
     });
   });
@@ -176,20 +196,34 @@ export function CheckoutForm({
     resolver: zodResolver(schema),
     defaultValues: {
       name: [account.firstName, account.lastName].filter(Boolean).join(" "),
-      email: account.contactEmail ?? "",
-      phone: account.phone ?? "",
+      email:
+        account.contactEmail ||
+        (account.email && !account.email.endsWith("@mobile.aibus.app")
+          ? account.email
+          : ""),
+      phone: account.phone ?? account.personalPhone ?? "",
       state: account.state ?? "",
       couponCode: "",
       useWallet: false,
       hasGst: false,
       gstin: "",
       gstCompany: "",
-      passengers: seats.map(() => ({ name: "", age: undefined })),
+      passengers: seats.map((s) => ({
+        name: "",
+        age: undefined,
+        gender:
+          s.seat_status === 3
+            ? "F"
+            : s.seat_status === 2
+              ? "M"
+              : ("" as unknown as "M" | "F"),
+      })),
     },
   });
 
   const useWallet = useWatch({ control, name: "useWallet" });
   const hasGst = useWatch({ control, name: "hasGst" });
+  const watchedPassengers = useWatch({ control, name: "passengers" });
 
   const discount = appliedCoupon?.discountAmount ?? 0;
   const afterCoupon = Math.max(
@@ -218,9 +252,10 @@ export function CheckoutForm({
     });
   }, [totalSeatFare, discount, walletUsed, afterCoupon, onPricingChange]);
 
-  async function applyCoupon() {
-    const code = couponInput.trim().toUpperCase();
+  async function applyCoupon(codeOverride?: string) {
+    const code = (codeOverride ?? couponInput).trim().toUpperCase();
     if (!code) return;
+    setCouponInput(code);
     setCouponBusy(true);
     setCouponError(null);
     try {
@@ -246,10 +281,11 @@ export function CheckoutForm({
       setValue("couponCode", "");
       setCouponError(
         err instanceof ApiError
-          ? t(
-              "Coupon is invalid or not eligible for this trip.",
-              "यह कूपन इस यात्रा के लिए मान्य नहीं है।",
-            )
+          ? err.message ||
+              t(
+                "Coupon is invalid or not eligible for this trip.",
+                "यह कूपन इस यात्रा के लिए मान्य नहीं है।",
+              )
           : t("Could not verify coupon right now.", "कूपन सत्यापित नहीं हो सका।"),
       );
     } finally {
@@ -264,6 +300,8 @@ export function CheckoutForm({
     setValue("couponCode", "");
   }
 
+  const availableOffers = offersQuery.data ?? [];
+
   return (
     <form
       id="checkout-form"
@@ -271,15 +309,14 @@ export function CheckoutForm({
       className="stack checkout-form"
       noValidate
     >
-      {/* RedBus Trust Strip */}
       <div className="rb-trust-strip">
         <span>
           <ShieldCheck size={15} aria-hidden />
-          {t("Secure Payment", "सुरक्षित भुगतान")}
+          {t("Cashfree Secured", "Cashfree सुरक्षित")}
         </span>
         <span>
           <Ticket size={15} aria-hidden />
-          {t("Instant e-Ticket PDF", "तुरंत ई-टिकट")}
+          {t("Instant GST e-Ticket", "तुरंत जीएसटी ई-टिकट")}
         </span>
         <span>
           <CheckCircle2 size={15} aria-hidden />
@@ -292,8 +329,8 @@ export function CheckoutForm({
         <legend>{t("Contact details", "संपर्क विवरण")}</legend>
         <p className="muted rb-card-sub">
           {t(
-            "Your ticket and updates will be sent here.",
-            "आपका टिकट और अपडेट यहाँ भेजे जाएंगे।",
+            "Your e-ticket and live boarding updates will be sent here.",
+            "आपका टिकट और लाइव अपडेट यहाँ भेजे जाएंगे।",
           )}
         </p>
         <div className="two-cols">
@@ -335,19 +372,14 @@ export function CheckoutForm({
               inputMode="numeric"
               autoComplete="tel-national"
               placeholder="9876543210"
-              {...register("phone")}
-              onBlur={(e) => {
-                const digits = e.target.value.replace(/\D/g, "");
-                const clean =
-                  digits.length > 10 && digits.startsWith("91")
-                    ? digits.slice(-10)
-                    : digits.length === 11 && digits.startsWith("0")
-                      ? digits.slice(1)
-                      : digits;
-                if (clean !== e.target.value) {
-                  setValue("phone", clean, { shouldValidate: true, shouldDirty: true });
-                }
-              }}
+              {...register("phone", {
+                onChange: (e) => {
+                  const clean = normalizePhone(e.target.value);
+                  if (clean !== e.target.value && e.target.value.length > 10) {
+                    setValue("phone", clean, { shouldDirty: true });
+                  }
+                },
+              })}
               aria-invalid={!!errors.phone}
             />
             {errors.phone && (
@@ -382,6 +414,10 @@ export function CheckoutForm({
       {/* Passenger Details */}
       {seats.map((seat, i) => {
         const issues = errors.passengers?.[i];
+        const restrictedGender =
+          seat.seat_status === 3 ? "F" : seat.seat_status === 2 ? "M" : null;
+        const currentGender = watchedPassengers?.[i]?.gender;
+
         return (
           <fieldset
             className="rb-form-card stack"
@@ -394,43 +430,60 @@ export function CheckoutForm({
                 {t("Seat", "सीट")} {seat.seat_no}
               </span>{" "}
               · {fare(seat.total_fare)}
-            </legend>
-            {!!saved.data?.length && (
-              <label>
-                {t("Use a saved passenger", "सहेजे गए यात्री चुनें")}
-                <select
-                  aria-label={"Saved passenger for " + seat.seat_no}
-                  value=""
-                  onChange={(event) => {
-                    const person = saved.data.find(
-                      (row) => row.id === event.target.value,
-                    );
-                    if (!person) return;
-                    setValue(
-                      `passengers.${i}`,
-                      {
-                        name: person.name,
-                        gender:
-                          person.gender === "M" || person.gender === "F"
-                            ? person.gender
-                            : ("" as unknown as "M" | "F"),
-                        age: ageOf(person.dateOfBirth, person.age),
-                      },
-                      { shouldValidate: true, shouldDirty: true },
-                    );
-                  }}
+              {restrictedGender && (
+                <span
+                  className={
+                    restrictedGender === "F"
+                      ? "rb-badge women"
+                      : "rb-badge neutral"
+                  }
                 >
-                  <option value="">
-                    {t("Choose saved traveller", "यात्री चुनें")}
-                  </option>
-                  {saved.data.map((person) => (
-                    <option value={person.id} key={person.id}>
-                      {person.name}
+                  {restrictedGender === "F"
+                    ? t("Women only", "केवल महिला")
+                    : t("Men only", "केवल पुरुष")}
+                </span>
+              )}
+            </legend>
+
+            {!!saved.data?.length && (
+              <div className="ab-saved-pax-row">
+                <label>
+                  {t("Use a saved passenger", "सहेजे गए यात्री चुनें")}
+                  <select
+                    aria-label={"Saved passenger for " + seat.seat_no}
+                    value=""
+                    onChange={(event) => {
+                      const person = saved.data.find(
+                        (row) => row.id === event.target.value,
+                      );
+                      if (!person) return;
+                      setValue(
+                        `passengers.${i}`,
+                        {
+                          name: person.name,
+                          gender:
+                            person.gender === "M" || person.gender === "F"
+                              ? person.gender
+                              : ("" as unknown as "M" | "F"),
+                          age: ageOf(person.dateOfBirth, person.age),
+                        },
+                        { shouldValidate: true, shouldDirty: true },
+                      );
+                    }}
+                  >
+                    <option value="">
+                      {t("Choose saved traveller", "यात्री चुनें")}
                     </option>
-                  ))}
-                </select>
-              </label>
+                    {saved.data.map((person) => (
+                      <option value={person.id} key={person.id}>
+                        {person.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
             )}
+
             <div className="three-cols">
               <label>
                 {t("Name", "नाम")}
@@ -449,6 +502,7 @@ export function CheckoutForm({
                 {t("Age", "उम्र")}
                 <input
                   type="number"
+                  inputMode="numeric"
                   min="1"
                   max="120"
                   placeholder="Age"
@@ -461,21 +515,35 @@ export function CheckoutForm({
                   </small>
                 )}
               </label>
-              <label>
-                {t("Gender", "लिंग")}
-                <select
-                  {...register(`passengers.${i}.gender`)}
-                  aria-invalid={!!issues?.gender}
+              <div className="ab-gender-field">
+                <span className="ab-field-title">{t("Gender", "लिंग")}</span>
+                <div
+                  className="ab-gender-pills"
+                  role="group"
+                  aria-label={t("Gender", "लिंग")}
                 >
-                  <option value="" disabled>
-                    {t("Select gender", "लिंग चुनें")}
-                  </option>
-                  {passengerGenders.map((key) => (
-                    <option key={key} value={key}>
-                      {genderLabels[key]}
-                    </option>
-                  ))}
-                </select>
+                  {passengerGenders.map((key) => {
+                    const checked = currentGender === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={checked}
+                        className={
+                          checked ? "ab-gender-pill active" : "ab-gender-pill"
+                        }
+                        onClick={() =>
+                          setValue(`passengers.${i}.gender`, key, {
+                            shouldValidate: true,
+                            shouldDirty: true,
+                          })
+                        }
+                      >
+                        {genderLabels[key]}
+                      </button>
+                    );
+                  })}
+                </div>
                 {issues?.gender && (
                   <small className="field-error" role="alert">
                     {issues.gender.type === "custom"
@@ -483,13 +551,13 @@ export function CheckoutForm({
                       : "Select a gender."}
                   </small>
                 )}
-              </label>
+              </div>
             </div>
           </fieldset>
         );
       })}
 
-      {/* Coupon Code & AiBus Wallet Cards */}
+      {/* Coupon Code & Available Offers */}
       <div className="rb-form-card stack">
         <div className="rb-coupon-head">
           <BadgePercent size={18} aria-hidden />
@@ -516,30 +584,54 @@ export function CheckoutForm({
             </button>
           </div>
         ) : (
-          <div className="rb-coupon-row">
-            <input
-              value={couponInput}
-              onChange={(e) => {
-                setCouponInput(e.target.value.toUpperCase());
-                setValue("couponCode", e.target.value.toUpperCase());
-                setCouponError(null);
-              }}
-              placeholder={t(
-                "Enter coupon code (e.g. PRIMODAY)",
-                "कूपन कोड दर्ज करें",
-              )}
-              maxLength={40}
-              disabled={disabled || couponBusy}
-            />
-            <button
-              type="button"
-              className="button secondary pill-btn"
-              disabled={disabled || couponBusy || !couponInput.trim()}
-              onClick={applyCoupon}
-            >
-              {couponBusy ? t("Checking…", "जांच…") : t("Apply", "लागू करें")}
-            </button>
-          </div>
+          <>
+            <div className="rb-coupon-row">
+              <input
+                value={couponInput}
+                onChange={(e) => {
+                  const val = e.target.value.toUpperCase();
+                  setCouponInput(val);
+                  setValue("couponCode", val);
+                  setCouponError(null);
+                }}
+                placeholder={t("Enter coupon code", "कूपन कोड दर्ज करें")}
+                maxLength={40}
+                disabled={disabled || couponBusy}
+              />
+              <button
+                type="button"
+                className="button secondary pill-btn"
+                disabled={disabled || couponBusy || !couponInput.trim()}
+                onClick={() => void applyCoupon()}
+              >
+                {couponBusy ? t("Checking…", "जांच…") : t("Apply", "लागू करें")}
+              </button>
+            </div>
+
+            {availableOffers.length > 0 && (
+              <div className="ab-checkout-offers">
+                <small className="muted">
+                  <Sparkles size={12} aria-hidden />{" "}
+                  {t("Available offers:", "उपलब्ध ऑफ़र:")}
+                </small>
+                <div className="ab-checkout-offer-chips">
+                  {availableOffers.map((item) => (
+                    <button
+                      key={item.code}
+                      type="button"
+                      className="ab-offer-quick-chip"
+                      disabled={disabled || couponBusy}
+                      onClick={() => void applyCoupon(item.code)}
+                      title={item.title}
+                    >
+                      <strong>{item.code}</strong>
+                      <span>{item.discountBadge}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
         )}
         {couponError && (
           <small className="field-error" role="alert">
@@ -635,7 +727,11 @@ export function CheckoutForm({
           </div>
         )}
         <div className="rb-fare-line total">
-          <strong>{t("Payable via Razorpay", "देय राशि")}</strong>
+          <strong>
+            {payable === 0
+              ? t("Paid via AiBus Wallet", "वॉलेट से भुगतान")
+              : t("Payable via Cashfree", "Cashfree द्वारा देय")}
+          </strong>
           <strong>{fare(payable)}</strong>
         </div>
       </div>

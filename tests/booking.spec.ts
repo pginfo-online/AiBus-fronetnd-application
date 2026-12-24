@@ -23,10 +23,15 @@ for (const width of [375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
       await expect(
         page.getByRole("button", { name: "Search buses" }),
       ).toBeVisible();
-      if (width < 640)
+      if (width <= 1050) {
         await expect(
           page.getByRole("navigation", { name: "Primary" }).getByRole("link"),
         ).toHaveCount(4);
+      } else {
+        await expect(
+          page.getByRole("navigation", { name: "Primary" }).getByRole("link"),
+        ).toHaveCount(2);
+      }
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
@@ -54,7 +59,35 @@ for (const width of [375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
   );
 }
 
-test("keyboard city selection and server filters preserve URL navigation", async ({
+test("reduced navbar houses utilities inside Account menu on desktop", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  const primaryLinks = page
+    .getByRole("navigation", { name: "Primary" })
+    .getByRole("link");
+  await expect(primaryLinks).toHaveCount(2);
+  await expect(primaryLinks.nth(0)).toHaveText("Bus Tickets");
+  await expect(primaryLinks.nth(1)).toHaveText("Bookings");
+
+  await page.getByRole("button", { name: /Account menu/i }).click();
+  const drawer = page.getByRole("dialog", { name: "Account" });
+  await expect(
+    drawer.getByRole("link", { name: "Offers & Coupons" }),
+  ).toBeVisible();
+  await expect(
+    drawer.getByRole("link", { name: "AiBus Wallet" }),
+  ).toBeVisible();
+  await expect(
+    drawer.getByRole("link", { name: "Cancel Ticket" }),
+  ).toBeVisible();
+  await expect(
+    drawer.getByRole("link", { name: "Help & Support" }),
+  ).toBeVisible();
+});
+
+test("keyboard city selection, sort bar, and server filters preserve URL navigation", async ({
   page,
 }) => {
   await page.goto("/");
@@ -76,6 +109,8 @@ test("keyboard city selection and server filters preserve URL navigation", async
   await page.getByRole("button", { name: "Search buses" }).click();
   await expect(page).toHaveURL(/fromCityId=101/);
   await expect(page.getByText("1 bus found")).toBeVisible();
+  await page.getByRole("button", { name: "Fastest" }).click();
+  await expect(page).toHaveURL(/sortBy=duration_asc/);
   await page.getByLabel("Air conditioning").selectOption("false");
   await page.getByRole("button", { name: "Apply filters" }).click();
   await expect(page).toHaveURL(/isAC=false/);
@@ -86,7 +121,7 @@ test("keyboard city selection and server filters preserve URL navigation", async
   await expect(page.getByText("1 bus found")).toBeVisible();
 });
 
-test("OTP cookie boundary rejects cross-origin requests and preserves session through refresh", async ({
+test("OTP & email authentication, cookie boundary, and session refresh work end to end", async ({
   page,
   context,
   request,
@@ -130,15 +165,23 @@ test("OTP cookie boundary rejects cross-origin requests and preserves session th
   await expect(
     page.getByRole("heading", { name: "Sign in to AiBus" }),
   ).toBeVisible();
+
+  await page.getByRole("tab", { name: "Email & Password" }).click();
+  await page.getByPlaceholder("you@example.com").fill("asha@example.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("Password123");
+  await page.getByRole("button", { name: "Sign in with email" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Personal information" }),
+  ).toBeVisible();
 });
 
-test("checkout submits the held booking and verifies the Razorpay receipt", async ({
+test("checkout submits the held booking, verifies Cashfree payment, and tracks cancellation refund", async ({
   page,
 }) => {
-  await page.route("https://checkout.razorpay.com/v1/checkout.js", (route) =>
-    route.fulfill({
+  await page.route("https://sdk.cashfree.com/js/v3/cashfree.js", (r) =>
+    r.fulfill({
       contentType: "application/javascript",
-      body: "window.Razorpay = class { constructor(options) { this.options = options; } open() { this.options.handler({ razorpay_order_id: 'order_fixture', razorpay_payment_id: 'pay_fixture', razorpay_signature: 'fixture-signature' }); } };",
+      body: "window.Cashfree = function() { return { checkout: async function(opts) { if (!opts || !opts.paymentSessionId) return { error: { message: 'Missing session' } }; return { paymentDetails: { paymentMessage: 'Payment finished. Check status.' } }; } }; };",
     }),
   );
   await page.goto("/account");
@@ -157,6 +200,9 @@ test("checkout submits the held booking and verifies the Razorpay receipt", asyn
   await dialog
     .getByRole("combobox", { name: "Saved passenger for A1" })
     .selectOption({ label: "Asha Rao" });
+  await expect(
+    dialog.getByRole("button", { name: "Female", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await dialog.getByPlaceholder(/Enter coupon code/i).fill("PRIMODAY");
   await dialog.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(dialog.getByText(/Saved ₹50/)).toBeVisible();
@@ -165,25 +211,57 @@ test("checkout submits the held booking and verifies the Razorpay receipt", asyn
   );
   await dialog.getByRole("button", { name: "Continue to payment" }).click();
   expect((await verification).status()).toBe(200);
-  // Real-time flow automatically navigates to the live booking status page without manual click/refresh.
   await expect(page).toHaveURL(/\/bookings\/[a-f0-9-]+\?live=1$/i);
-  await expect(page.getByText("PNR ABC")).toBeVisible();
+  await expect(
+    page.getByText("Booking confirmed! Your e-ticket is ready."),
+  ).toBeVisible();
+  await expect(page.getByText("PNR ABC", { exact: true })).toBeVisible();
+  await expect(page.getByText("Cashfree (UPI)")).toBeVisible();
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download ticket" }).click();
+  await page.getByRole("button", { name: "Download PDF ticket" }).click();
   expect((await download).suggestedFilename()).toBe("aibus-ticket.pdf");
   await page.getByRole("button", { name: "Review cancellation" }).click();
   await expect(
     page.getByRole("dialog").getByText(/Estimated refund/),
   ).toBeVisible();
   await page.getByRole("button", { name: "Confirm cancellation" }).click();
-  await expect(page.getByText("Cancellation status: completed.")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Cancellation details" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Refund tracker" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Original payment mode via Cashfree"),
+  ).toBeVisible();
+});
+
+test("Cashfree return URL verifies order and redirects to live booking page", async ({
+  page,
+}) => {
+  await page.goto("/account");
+  await signIn(page);
+  await expect(
+    page.getByRole("heading", { name: "Personal information" }),
+  ).toBeVisible();
+
+  await page.goto(
+    "/payment/complete?order_id=fixture-txn&bookingId=faf4ac93-5c0e-4545-b1ec-3ec4d41dcb1d",
+  );
+  await expect(page).toHaveURL(
+    /\/bookings\/faf4ac93-5c0e-4545-b1ec-3ec4d41dcb1d\?live=1$/,
+    { timeout: 8000 },
+  );
+  await expect(page.getByText("PNR ABC", { exact: true })).toBeVisible();
 });
 
 test("mobile language and theme controls persist", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
+  await page.getByRole("button", { name: /Account menu/i }).click();
   await page.getByRole("button", { name: "Use dark theme" }).click();
-  await page.getByRole("button", { name: "Switch to Hindi" }).click();
+  await page.getByRole("button", { name: /Switch to Hindi/i }).click();
+  await page.keyboard.press("Escape");
   await expect(page.locator("html")).toHaveAttribute("lang", "hi");
   await expect(
     page.getByRole("navigation").getByRole("link", { name: "बुकिंग" }),
@@ -226,8 +304,9 @@ test("live booking status transitions from PAYMENT_SUCCESS to CONFIRMED without 
   ).toBeVisible();
 
   await page.goto("/bookings/22222222-3333-4444-8555-666666666666?live=1");
-  // Automatically transitions via SSE / adaptive polling — zero manual refresh or button click.
-  await expect(page.getByText("LIVE-PNR")).toBeVisible({ timeout: 8000 });
+  await expect(page.getByText("PNR LIVE-PNR", { exact: true })).toBeVisible({
+    timeout: 8000,
+  });
   await expect(page.getByText("LIVE-T99")).toBeVisible({ timeout: 4000 });
 });
 
@@ -248,7 +327,7 @@ test("My bookings opens boarding and the overnight ticket at phone width", async
     /Main%20stand/,
   );
   await page
-    .getByRole("button", { name: "Ticket details", exact: true })
+    .getByRole("button", { name: "Ticket & receipt", exact: true })
     .click();
   await expect(page.getByText("8h 00m")).toBeVisible();
   await expect(
