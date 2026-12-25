@@ -162,6 +162,25 @@ export function readPendingPayment(
   return null;
 }
 
+export function listRecentPendingPayments(): PendingPaymentContext[] {
+  const byTxn = new Map<string, PendingPaymentContext>();
+  for (const store of getStores()) {
+    try {
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i);
+        if (!key || !key.startsWith(PENDING_PREFIX)) continue;
+        const raw = store.getItem(key);
+        if (!raw) continue;
+        const parsed: unknown = JSON.parse(raw);
+        if (isFreshPending(parsed)) {
+          byTxn.set(parsed.merchantTxnId, parsed);
+        }
+      }
+    } catch {}
+  }
+  return [...byTxn.values()].sort((a, b) => b.createdAt - a.createdAt);
+}
+
 export function clearPendingPayment(orderId?: string | null) {
   for (const store of getStores()) {
     try {
@@ -403,26 +422,41 @@ export async function verifyBookingPayment(
   const maxAttempts = options?.maxAttempts ?? 12;
   const intervalMs = options?.intervalMs ?? 2500;
   let lastResult: z.infer<typeof verifyPaymentResult> | undefined;
+  let lastError: unknown;
 
   for (let i = 0; i < maxAttempts; i++) {
     if (options?.signal?.aborted) {
       throw new DOMException("Aborted", "AbortError");
     }
-    lastResult = await api("payments/verify", verifyPaymentResult, {
-      method: "POST",
-      session: true,
-      signal: options?.signal,
-      body: params,
-    });
-    if (lastResult.status !== "PENDING") {
-      clearPendingPayment(params.merchantTxnId);
-      return lastResult;
+    try {
+      lastResult = await api("payments/verify", verifyPaymentResult, {
+        method: "POST",
+        session: true,
+        signal: options?.signal,
+        body: params,
+      });
+      lastError = undefined;
+      if (lastResult.status !== "PENDING") {
+        clearPendingPayment(params.merchantTxnId);
+        return lastResult;
+      }
+    } catch (err) {
+      if (options?.signal?.aborted) {
+        throw err;
+      }
+      const transient = err instanceof ApiError && err.retryable;
+      if (!transient || i === maxAttempts - 1) {
+        if (lastResult) return lastResult;
+        throw err;
+      }
+      lastError = err;
     }
     if (i < maxAttempts - 1) {
       await new Promise((r) => setTimeout(r, intervalMs));
     }
   }
-  return lastResult!;
+  if (lastResult) return lastResult;
+  throw lastError ?? new CashfreeError("Payment verification timed out.");
 }
 
 /**

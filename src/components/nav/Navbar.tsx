@@ -29,8 +29,8 @@ export function Navbar({
     onOpenMobileModify,
   } = useSrpDock();
 
-  const isSearchDocked =
-    path.startsWith("/search") && srpDocked && Boolean(srpJourney);
+  const isSearchPage = path.startsWith("/search");
+  const isSearchDocked = isSearchPage && srpDocked && Boolean(srpJourney);
 
   const isRouteActive = (href: string, matchPrefix?: string) => {
     if (href === "/") return path === "/" || path.startsWith("/search");
@@ -39,8 +39,16 @@ export function Navbar({
 
   const firstName = displayName?.split(" ")[0];
 
+  const headerClasses = [
+    "topbar",
+    isSearchDocked ? "rb-topbar-docked" : "",
+    isSearchPage ? "rb-hide-mobile-srp" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <header className={isSearchDocked ? "topbar rb-topbar-docked" : "topbar"}>
+    <header className={headerClasses}>
       <div className="wrap topbar-inner">
         <div className="topbar-left">
           <Link href="/" className="brand">

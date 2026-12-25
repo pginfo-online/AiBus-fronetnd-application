@@ -51,10 +51,13 @@ import {
 import { useText, useToast } from "@/src/components/providers";
 import { SignIn, isSignedOut, useProfile } from "@/src/features/auth";
 import {
+  clearPendingPayment,
+  listRecentPendingPayments,
   openCashfreeCheckout,
   preloadCashfreeSdk,
   readPendingPayment,
   verifyBookingPayment,
+  type PendingPaymentContext,
 } from "@/src/features/cashfree";
 import {
   createBookingPaymentIntent,
@@ -181,9 +184,13 @@ function sortableTripMs(
 export function Bookings() {
   const t = useText();
   const router = useRouter();
-  const client = useQueryClient();
+  const showToast = useToast((s) => s.show);
   const params = useSearchParams();
   const [searchTerm, setSearchTerm] = useState("");
+  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const [pendingRecovery, setPendingRecovery] =
+    useState<PendingPaymentContext | null>(null);
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
   const rawFilter = params.get("filter");
   const filter: TripFilter = filters.some(([key]) => key === rawFilter)
     ? (rawFilter as TripFilter)
@@ -213,6 +220,29 @@ export function Bookings() {
         : false;
     },
   });
+
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const recent =
+        listRecentPendingPayments().find(
+          (p) => p.kind === "booking" && p.bookingId,
+        ) ?? null;
+      setPendingRecovery(recent);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [list.dataUpdatedAt]);
+
+  const lastSyncedAt =
+    list.dataUpdatedAt > 0
+      ? new Intl.DateTimeFormat("en-IN", {
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(new Date(list.dataUpdatedAt))
+      : null;
 
   if (list.isError && isSignedOut(list.error)) return <SignIn />;
   if (profile.isPending)
@@ -269,18 +299,92 @@ export function Bookings() {
     { future: false, trips: items.filter((item) => !upcoming(item)) },
   ];
 
+  const matchingRecoveryBooking = pendingRecovery?.bookingId
+    ? allItems.find((b) => b.id === pendingRecovery.bookingId)
+    : undefined;
+  const showPendingRecoveryBanner =
+    Boolean(pendingRecovery?.bookingId) &&
+    (!matchingRecoveryBooking ||
+      ["HELD", "INITIATED", "PAYMENT_PENDING", "PAYMENT_FAILED"].includes(
+        matchingRecoveryBooking.status,
+      ));
+
   async function handleRefresh() {
-    await Promise.all([
-      client.invalidateQueries({ queryKey: ["session", "bookings"] }),
-      profile.refetch(),
-      list.refetch(),
-    ]);
+    if (manualRefreshing) return;
+    setManualRefreshing(true);
+    try {
+      const pendingTargets = allItems.filter(
+        (b) =>
+          b.status === "PAYMENT_PENDING" &&
+          b.payments?.some(
+            (p) =>
+              p.gateway === "CASHFREE" &&
+              p.gatewayOrderId &&
+              p.status === "PENDING",
+          ),
+      );
+      for (const target of pendingTargets.slice(0, 3)) {
+        const cfPay = target.payments?.find(
+          (p) =>
+            p.gateway === "CASHFREE" &&
+            p.gatewayOrderId &&
+            p.status === "PENDING",
+        );
+        if (cfPay?.gatewayOrderId) {
+          await verifyBookingPayment(
+            {
+              bookingId: target.id,
+              merchantTxnId: cfPay.merchantTxnId,
+              gatewayOrderId: cfPay.gatewayOrderId,
+            },
+            { maxAttempts: 1 },
+          ).catch(() => {});
+        }
+      }
+      const res = await list.refetch();
+      if (res.isError) {
+        showToast(
+          t(
+            "Could not refresh trips. Check your connection.",
+            "यात्राएँ ताज़ा नहीं हो सकीं।",
+          ),
+          "info",
+        );
+      }
+    } finally {
+      setManualRefreshing(false);
+    }
+  }
+
+  async function verifyRecoveryNow() {
+    if (!pendingRecovery?.bookingId || recoveryBusy) return;
+    setRecoveryBusy(true);
+    try {
+      const result = await verifyBookingPayment(
+        {
+          bookingId: pendingRecovery.bookingId,
+          merchantTxnId: pendingRecovery.merchantTxnId,
+          gatewayOrderId: pendingRecovery.gatewayOrderId,
+        },
+        { maxAttempts: 2, intervalMs: 1200 },
+      );
+      if (result.status !== "PENDING") {
+        clearPendingPayment(pendingRecovery.merchantTxnId);
+        setPendingRecovery(null);
+      }
+      await list.refetch();
+      router.push(`/bookings/${pendingRecovery.bookingId}?live=1`);
+    } catch {
+      router.push(`/bookings/${pendingRecovery.bookingId}`);
+    } finally {
+      setRecoveryBusy(false);
+    }
   }
 
   return (
     <PullToRefresh
       onRefresh={handleRefresh}
-      isRefreshing={list.isRefetching}
+      isRefreshing={manualRefreshing}
       pullLabel={t("Pull down to refresh trips", "ताज़ा करने के लिए नीचे खींचें")}
       releaseLabel={t("Release to refresh", "ताज़ा करने के लिए छोड़ें")}
       refreshingLabel={t("Refreshing trips…", "यात्राएँ ताज़ा हो रही हैं…")}
@@ -289,6 +393,11 @@ export function Bookings() {
         <div className="rb-page-head">
           <div>
             <h1>{t("My bookings", "मेरी बुकिंग")}</h1>
+            {lastSyncedAt && (
+              <small className="ab-synced-chip muted">
+                {t(`Updated ${lastSyncedAt}`, `अपडेट ${lastSyncedAt}`)}
+              </small>
+            )}
             <p className="muted">
               {t(
                 "Track upcoming journeys, download PDF tickets, monitor refunds, or cancel seats.",
@@ -300,12 +409,14 @@ export function Bookings() {
             <button
               type="button"
               className="icon-button"
-              disabled={list.isFetching}
+              disabled={manualRefreshing || list.isFetching}
               onClick={() => void handleRefresh()}
               aria-label={t("Refresh trips", "यात्राएँ ताज़ा करें")}
             >
               <RefreshCw
-                className={list.isFetching ? "rb-spin" : undefined}
+                className={
+                  manualRefreshing || list.isFetching ? "rb-spin" : undefined
+                }
                 size={20}
               />
             </button>
@@ -314,6 +425,52 @@ export function Bookings() {
             </Link>
           </div>
         </div>
+
+        {showPendingRecoveryBanner && pendingRecovery && (
+          <section
+            className="rb-live-confirm-banner rb-resume-banner"
+            role="status"
+          >
+            <div>
+              <strong>
+                {t(
+                  `Unfinished Cashfree payment (${fare(pendingRecovery.amount)})`,
+                  `अधूरा Cashfree भुगतान (${fare(pendingRecovery.amount)})`,
+                )}
+              </strong>
+              <p className="muted">
+                {t(
+                  "If you approved UPI or returned from Cashfree, tap Verify & open booking to sync your ticket.",
+                  "यदि आपने भुगतान कर दिया है, तो टिकट सिंक करने के लिए जाँचें दबाएँ।",
+                )}
+              </p>
+            </div>
+            <div className="ab-resume-actions">
+              <button
+                type="button"
+                className="button primary pill-btn"
+                disabled={recoveryBusy}
+                onClick={() => void verifyRecoveryNow()}
+              >
+                <ShieldCheck size={15} aria-hidden />
+                {recoveryBusy
+                  ? t("Verifying…", "जाँच रहे हैं…")
+                  : t("Verify & open booking", "जाँचें और बुकिंग खोलें")}
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("Dismiss reminder", "सूचना हटाएँ")}
+                onClick={() => {
+                  clearPendingPayment(pendingRecovery.merchantTxnId);
+                  setPendingRecovery(null);
+                }}
+              >
+                <X size={15} aria-hidden />
+              </button>
+            </div>
+          </section>
+        )}
 
         <div className="ab-bookings-toolbar">
           <div
@@ -551,11 +708,22 @@ export function Bookings() {
 function ConfirmationTracker({
   trip,
   liveConnected,
+  onCheckNow,
+  checking,
 }: {
   trip: z.infer<typeof booking>;
   liveConnected: boolean;
+  onCheckNow: () => void;
+  checking: boolean;
 }) {
   const t = useText();
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+
   const paidDone =
     trip.status === "PAYMENT_SUCCESS" ||
     trip.status === "BOOKING_REQUESTED" ||
@@ -631,6 +799,32 @@ function ConfirmationTracker({
           {trip.operatorName} · {fare(trip.totalFare)}
         </span>
       </div>
+
+      {elapsedSec >= 12 && (
+        <div className="ab-tracker-delayed">
+          <small className="muted">
+            {t(
+              `Operator response is taking slightly longer (${elapsedSec}s). Your payment is safe; automatic reconciliation is running.`,
+              `ऑपरेटर प्रतिक्रिया में थोड़ा समय लग रहा है (${elapsedSec}s)। आपका भुगतान सुरक्षित है।`,
+            )}
+          </small>
+          <button
+            type="button"
+            className="button secondary pill-btn"
+            disabled={checking}
+            onClick={onCheckNow}
+          >
+            <RefreshCw
+              size={14}
+              aria-hidden
+              className={checking ? "rb-spin" : undefined}
+            />
+            {checking
+              ? t("Checking…", "जाँच रहे हैं…")
+              : t("Check status now", "अभी स्थिति जाँचें")}
+          </button>
+        </div>
+      )}
 
       <small className="muted">
         {trip.bookingNumber} ·{" "}
@@ -1024,6 +1218,7 @@ export function BookingDetail({ id }: { id: string }) {
   const [recipientEmail, setRecipientEmail] = useState("");
   const [resumeBusy, setResumeBusy] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState(false);
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const [paymentActionError, setPaymentActionError] = useState<unknown>();
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
@@ -1550,10 +1745,42 @@ export function BookingDetail({ id }: { id: string }) {
     </article>
   );
 
+  async function handleDetailRefresh() {
+    if (manualRefreshing) return;
+    setManualRefreshing(true);
+    try {
+      if (
+        trip.status === "PAYMENT_PENDING" &&
+        pendingCashfree?.gatewayOrderId
+      ) {
+        await verifyBookingPayment(
+          {
+            bookingId: trip.id,
+            merchantTxnId: pendingCashfree.merchantTxnId,
+            gatewayOrderId: pendingCashfree.gatewayOrderId,
+          },
+          { maxAttempts: 1 },
+        ).catch(() => {});
+      }
+      const res = await query.refetch();
+      if (res.isError) {
+        showToast(
+          t(
+            "Could not refresh booking status.",
+            "बुकिंग स्थिति ताज़ा नहीं हो सकी।",
+          ),
+          "info",
+        );
+      }
+    } finally {
+      setManualRefreshing(false);
+    }
+  }
+
   return (
     <PullToRefresh
-      onRefresh={() => query.refetch()}
-      isRefreshing={query.isRefetching}
+      onRefresh={handleDetailRefresh}
+      isRefreshing={manualRefreshing}
       pullLabel={t(
         "Pull down to refresh ticket",
         "टिकट ताज़ा करने के लिए नीचे खींचें",
@@ -1574,15 +1801,17 @@ export function BookingDetail({ id }: { id: string }) {
           <button
             type="button"
             className="button secondary pill-btn"
-            disabled={query.isFetching}
-            onClick={() => void query.refetch()}
+            disabled={manualRefreshing || query.isFetching}
+            onClick={() => void handleDetailRefresh()}
           >
             <RefreshCw
               size={15}
               aria-hidden
-              className={query.isFetching ? "rb-spin" : undefined}
+              className={
+                manualRefreshing || query.isFetching ? "rb-spin" : undefined
+              }
             />
-            {query.isFetching
+            {manualRefreshing || query.isFetching
               ? t("Checking…", "जाँच रहे हैं…")
               : t("Refresh status", "स्थिति ताज़ा करें")}
           </button>
@@ -1620,7 +1849,34 @@ export function BookingDetail({ id }: { id: string }) {
         )}
 
         {isConfirming && (
-          <ConfirmationTracker trip={trip} liveConnected={live.connected} />
+          <ConfirmationTracker
+            trip={trip}
+            liveConnected={live.connected}
+            onCheckNow={() => void handleDetailRefresh()}
+            checking={manualRefreshing || query.isFetching}
+          />
+        )}
+
+        {trip.status === "REFUND_PENDING" && (
+          <section
+            className="rb-live-confirm-banner rb-resume-banner"
+            role="status"
+          >
+            <div>
+              <strong>
+                {t(
+                  "Automatic refund in progress",
+                  "स्वतः रिफंड प्रक्रिया में है",
+                )}
+              </strong>
+              <p className="muted">
+                {t(
+                  "Your payment was captured after hold expiry or failed confirmation. A full refund is being processed automatically.",
+                  "भुगतान प्राप्त होने के बाद बुकिंग पूरी नहीं हो सकी। पूरा रिफंड स्वतः प्रक्रिया में है।",
+                )}
+              </p>
+            </div>
+          </section>
         )}
 
         {trip.status === "PAYMENT_FAILED" && (

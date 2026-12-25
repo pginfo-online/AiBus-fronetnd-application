@@ -10,8 +10,10 @@ export const metadata: Metadata = {
 
 export default function PaymentCompletePage() {
   return (
-    <Suspense fallback={<Skeleton label="Confirming payment" rows={3} />}>
-      <PaymentReturn />
-    </Suspense>
+    <div className="wrap section-page">
+      <Suspense fallback={<Skeleton label="Confirming payment" rows={3} />}>
+        <PaymentReturn />
+      </Suspense>
+    </div>
   );
 }

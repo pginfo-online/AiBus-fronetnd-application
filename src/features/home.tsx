@@ -45,7 +45,7 @@ import { VERIFIED_CITIES } from "@/src/config/navigation";
 export function SearchModeHeader() {
   const t = useText();
   return (
-    <>
+    <div className="ab-search-header-stack">
       <nav
         className="ab-mode-tabs"
         aria-label={t("Booking modes", "बुकिंग विकल्प")}
@@ -73,7 +73,7 @@ export function SearchModeHeader() {
           "भारत का सबसे स्मार्ट बस टिकट बुकिंग प्लेटफ़ॉर्म",
         )}
       </h1>
-    </>
+    </div>
   );
 }
 

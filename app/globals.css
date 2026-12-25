@@ -81,6 +81,7 @@
 
 html {
   scroll-behavior: smooth;
+  overscroll-behavior-y: contain;
 }
 
 body {
@@ -98,6 +99,7 @@ body {
     sans-serif;
   line-height: 1.5;
   overflow-x: hidden;
+  overscroll-behavior-y: contain;
 }
 
 main {
@@ -1822,6 +1824,9 @@ textarea:focus {
 .rb-srp-search-holder.docked-hidden {
   opacity: 0;
   pointer-events: none;
+  max-height: 0;
+  padding-bottom: 0;
+  overflow: hidden;
   transform: translateY(-6px);
 }
 .rb-srp-topbar-inner {
@@ -3731,8 +3736,7 @@ textarea:focus {
     display: flex;
   }
   .rb-filter-sidebar {
-    position: static;
-    max-height: none;
+    display: none;
   }
   .filter-body {
     display: none;
@@ -6337,9 +6341,6 @@ textarea:focus {
   }
 }
 @media (max-width: 1050px) {
-  .ab-mode-tabs {
-    display: none;
-  }
   .rbo-detail-footer {
     bottom: calc(62px + env(safe-area-inset-bottom));
   }
@@ -8245,5 +8246,1180 @@ textarea:focus {
   .ab-skel-btn,
   .ab-skel-seat {
     animation: none;
+  }
+}
+
+/* =========================================================
+   RedBus Mobile-First Redesign & Post-Payment Sync Polish
+   ========================================================= */
+
+.ab-ptr-root {
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+.ab-synced-chip {
+  font-size: 0.78rem;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+/* Calendar RedBus Enhancements */
+.rb-cal-sheet-head {
+  display: none;
+}
+.rb-cal-weekdays span.sunday,
+.rb-cal-day.sunday:not(.selected) {
+  color: var(--brand);
+}
+.rb-cal-day.selected {
+  background: #1d1d1d;
+  color: #ffffff;
+}
+:root[data-theme="dark"] .rb-cal-day.selected {
+  background: var(--brand-solid);
+  color: #ffffff;
+}
+
+/* RedBus Two-Tone Rating Badge */
+.rb-rating-badge-dual {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid rgba(16, 137, 62, 0.35);
+  font-size: 0.74rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.rb-rating-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 6px;
+  background: #10893e;
+  color: #ffffff;
+  font-weight: 800;
+}
+.rb-rating-sub {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* Mobile SRP Date Pill & AI Smart Bar */
+.rb-srp-mobile-date-pill {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(214, 57, 65, 0.25);
+  background: var(--blush);
+  color: var(--brand-ink);
+  font-size: 0.78rem;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.rb-mobile-ai-bar {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  min-height: 40px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.rb-mobile-ai-bar input {
+  border: 0 !important;
+  background: transparent;
+  min-height: 36px;
+  padding: 4px 0;
+  font-size: 0.84rem;
+  box-shadow: none !important;
+}
+.rb-ai-spark {
+  color: var(--brand);
+  flex-shrink: 0;
+}
+.rb-filter-sort-pill {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* RedBus Split-Pane Filter & Sort Bottom Sheet */
+.rb-bottom-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 70;
+  background: var(--surface);
+  border-radius: 22px 22px 0 0;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  max-height: 86dvh;
+  animation: slideUpSheet 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+}
+.rb-date-sheet {
+  padding: 16px;
+  max-width: 480px;
+  margin-inline: auto;
+}
+.rb-date-sheet .rb-cal-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.rb-date-sheet-cal {
+  display: grid;
+  gap: 10px;
+}
+.rb-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.rb-sheet-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+.rb-split-filter-body {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.rb-split-rail {
+  background: var(--surface-2);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.rb-rail-item {
+  border: 0;
+  border-left: 3px solid transparent;
+  background: transparent;
+  text-align: left;
+  padding: 14px 12px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+}
+.rb-rail-item.active {
+  background: var(--surface);
+  color: var(--brand-ink);
+  border-left-color: var(--brand-solid);
+}
+.rb-split-pane {
+  padding: 14px;
+  overflow-y: auto;
+  background: var(--surface);
+}
+.rb-sheet-options {
+  display: grid;
+  gap: 10px;
+}
+.rb-sheet-radio-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rb-sheet-radio-row input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand-solid);
+}
+.rb-sheet-footer {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 10px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* Boarding & Dropping Mobile Accordion Cards */
+.rb-stop-acc {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  background: var(--surface);
+  margin: 0;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.rb-stop-acc-trigger {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.rb-stop-acc-trigger strong {
+  display: block;
+  font-size: 0.96rem;
+}
+.rb-stop-acc-trigger small {
+  display: block;
+  font-size: 0.8rem;
+}
+.rb-stop-acc-trigger svg {
+  transition: transform 0.18s ease;
+  flex-shrink: 0;
+}
+.rb-stop-acc-trigger svg.rotated {
+  transform: rotate(180deg);
+}
+.rb-stop-acc-body {
+  display: grid;
+  gap: 8px;
+}
+
+/* Mobile Trip Summary Strip in Checkout Step 2 */
+.rb-mobile-trip-summary {
+  display: none;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  gap: 8px;
+}
+.rb-mobile-trip-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rb-mobile-trip-top strong,
+.rb-mobile-trip-top small {
+  display: block;
+}
+.rb-mobile-trip-extra {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+/* Post-Payment Return & Live Confirmation Polish */
+.ab-return-ref-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.ab-return-signin {
+  width: min(440px, 100%);
+  margin-inline: auto;
+  text-align: left;
+}
+.ab-tracker-delayed {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+@media (max-width: 860px) {
+  .ab-day-switcher {
+    display: none;
+  }
+  .rb-srp-mobile-date-pill {
+    display: inline-flex;
+  }
+  .rb-mobile-ai-bar {
+    display: flex;
+  }
+  .rb-mobile-trip-summary {
+    display: grid;
+  }
+}
+
+@media (max-width: 639px) {
+  .rb-stop-acc-body.collapsed {
+    display: none;
+  }
+  .rb-date-pills {
+    margin-left: auto;
+    gap: 5px;
+  }
+  .rb-date-pill {
+    padding: 6px 10px;
+    font-size: 0.74rem;
+    white-space: nowrap;
+  }
+  .ab-search-overlap {
+    margin-top: -54px;
+    margin-bottom: 12px;
+  }
+  .ab-hero-inner {
+    padding-block: 22px 68px;
+  }
+  .rb-date-popover .rb-cal-sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+/* =========================================================
+   RedBus Exact Home (Mobile) & Bus Results (Mobile + Desktop)
+   ========================================================= */
+
+/* Search Box Unified Fields Group & RedBus Pill Switch */
+.rb-search-fields-group {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.35fr);
+  gap: 12px;
+  align-items: stretch;
+}
+.rb-search-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.rb-search-card.compact .rb-search-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+@media (max-width: 1050px) {
+  .rb-search-row,
+  .rb-search-card.compact .rb-search-row {
+    grid-template-columns: 1fr;
+  }
+}
+.rb-city-back-btn {
+  display: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--surface-2);
+  color: var(--text);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.rb-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.rb-switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 50px;
+  height: 30px;
+  margin: 0;
+  cursor: pointer;
+  z-index: 2;
+}
+.rb-switch-track {
+  width: 50px;
+  height: 30px;
+  border-radius: 999px;
+  background: #d1d5db;
+  position: relative;
+  transition: background-color 0.18s ease;
+}
+:root[data-theme="dark"] .rb-switch-track {
+  background: #3f4454;
+}
+.rb-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rb-switch-input:checked + .rb-switch-track {
+  background: var(--brand-solid);
+}
+.rb-switch-input:checked + .rb-switch-track::after {
+  transform: translateX(20px);
+}
+.rb-switch-input:focus-visible + .rb-switch-track {
+  outline: 2.5px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Desktop Docked Search Bar — No Clipping */
+.rb-navbar-docked-search {
+  max-width: 940px;
+}
+.rb-search-card.compact.docked .rb-search-fields-group {
+  grid-template-columns: minmax(0, 1.85fr) minmax(305px, 1.35fr);
+  gap: 8px;
+}
+.rb-search-card.compact.docked .rb-field-label {
+  display: none;
+}
+.rb-search-card.compact.docked .rb-date-display {
+  white-space: nowrap;
+  font-size: 0.88rem;
+}
+.rb-search-card.compact.docked .rb-date-display small {
+  display: none;
+}
+.rb-search-card.compact.docked .rb-date-pill {
+  padding: 5px 10px;
+  font-size: 0.74rem;
+}
+.rb-search-card.compact.docked .rb-input-box {
+  min-height: 44px;
+}
+
+/* Desktop SRP Left Sidebar Sticky Under Docked Bar */
+.rb-filter-sidebar {
+  top: 108px;
+  max-height: calc(100vh - 122px);
+}
+
+/* RedBus Desktop Sort Bar (Minimal Inline Tabs like RedBus) */
+.rb-sort-bar {
+  padding: 10px 16px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.rb-sort-pill {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 6px 4px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.rb-sort-pill.active {
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--brand-solid);
+  color: var(--brand-ink);
+}
+
+/* Wallet & RTC Stack Cards (Desktop & Mobile SRP) */
+.rb-wallet-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--success-bg);
+  color: var(--success);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.rb-rtc-stack-list {
+  display: grid;
+  gap: 14px;
+}
+.rb-rtc-stack-card {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 12px 16px 14px;
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.05),
+    0 6px 0 -2px var(--surface),
+    0 6px 0 -1px var(--border),
+    0 11px 0 -4px var(--surface),
+    0 11px 0 -3px var(--border);
+  margin-bottom: 6px;
+  display: grid;
+  gap: 10px;
+}
+.rb-rtc-stack-top {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rb-rtc-tag {
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--blush);
+  color: var(--brand-ink);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+.rb-rtc-stack-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rb-rtc-emblem {
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.rb-rtc-stack-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.rb-rtc-stack-copy strong {
+  font-size: 0.98rem;
+}
+.rb-rtc-stack-copy small {
+  font-size: 0.8rem;
+}
+.rb-rtc-show-btn {
+  min-height: 38px;
+  padding: 0 16px;
+  flex-shrink: 0;
+}
+.rb-rtc-show-btn svg {
+  display: none;
+}
+
+/* RedBus Bus Card Layout (Desktop 4-Column + Mobile Stacked) */
+.rb-bus-card {
+  gap: 10px;
+  padding: 14px 18px;
+}
+.rb-bus-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rb-badge.direct {
+  background: var(--surface-2);
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 0.7rem;
+}
+.rb-bus-offer-ribbon {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--gold-bg);
+  color: var(--gold-text);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+.rb-bus-main {
+  grid-template-columns: minmax(180px, 1.4fr) auto minmax(185px, 1.1fr) auto;
+  gap: 16px;
+  align-items: center;
+}
+.rb-bus-op-head {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.rb-bus-op-head h3 {
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.rb-gps-inline {
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.rb-bus-rating-col {
+  display: flex;
+  align-items: center;
+}
+.rb-rating-badge-dual {
+  flex-direction: column;
+  text-align: center;
+  min-width: 52px;
+}
+.rb-rating-top {
+  justify-content: center;
+  padding: 4px 7px;
+  font-size: 0.78rem;
+}
+.rb-rating-sub {
+  justify-content: center;
+  padding: 3px 6px;
+  font-size: 0.66rem;
+  background: var(--surface);
+  color: var(--text);
+}
+.rb-bus-timeline {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  justify-items: start;
+}
+.rb-bus-times-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rb-time-big {
+  font-size: 1.08rem;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.rb-time-arr {
+  font-weight: 700;
+  color: var(--text);
+}
+.rb-time-dash {
+  width: 16px;
+  height: 1.5px;
+  background: var(--border-strong);
+  border-radius: 2px;
+}
+.rb-duration-seats-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+.rb-seats-left.low {
+  color: #b45309;
+  font-weight: 700;
+}
+:root[data-theme="dark"] .rb-seats-left.low {
+  color: #fbbf24;
+}
+.rb-bus-price-col {
+  justify-items: end;
+  gap: 2px;
+}
+.rb-fare-big {
+  font-size: 1.24rem;
+  font-weight: 800;
+}
+.rb-fare-onwards {
+  font-size: 0.72rem;
+}
+
+.rb-bus-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+.rb-bus-feature-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rb-chip-feature {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+.rb-chip-feature.comfort {
+  background: var(--primo-bg);
+  color: var(--primo);
+}
+.rb-chip-feature.green {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.rb-chip-feature.neutral {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.rb-view-seats-chevron {
+  display: none;
+}
+
+/* Mobile Header Edit Pencil & Date Chip */
+.rb-srp-mobile-edit-btn {
+  display: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.rb-srp-route-copy {
+  min-width: 0;
+}
+.rb-mobile-filter-shelf {
+  display: none;
+}
+.rb-mobile-ai-section {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .topbar.rb-hide-mobile-srp {
+    display: none;
+  }
+  .rb-srp-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 45;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .rb-srp-topbar-inner {
+    padding: 8px 12px;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .rb-srp-route-summary {
+    flex: 1;
+    min-width: 0;
+    gap: 8px;
+  }
+  .rb-srp-route-summary h1 {
+    font-size: 0.96rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rb-srp-route-summary p {
+    font-size: 0.76rem;
+    margin: 1px 0 0;
+  }
+  .rb-srp-date-inline {
+    display: none;
+  }
+  .rb-srp-mobile-edit-btn {
+    display: inline-flex;
+  }
+  .rb-srp-mobile-date-pill {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .rb-date-chip-top {
+    padding: 5px 11px;
+    border-radius: 10px;
+    background: var(--blush);
+    color: var(--brand-ink);
+    font-size: 0.78rem;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+  .rb-date-chip-sub {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--muted);
+    line-height: 1;
+  }
+  .rb-srp-search-holder,
+  .rb-srp-subbar,
+  .rb-sort-bar {
+    display: none;
+  }
+  .rb-mobile-filter-shelf {
+    display: block;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    padding: 8px 12px;
+  }
+  .rb-mobile-filter-bar {
+    display: flex;
+    padding-bottom: 0;
+    gap: 8px;
+  }
+  .rb-filter-sort-pill,
+  .rb-mobile-filter-bar .rb-pill-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 34px;
+    padding: 0 11px;
+    border-radius: 9px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  .rb-mobile-filter-bar .rb-pill-tab.active {
+    background: var(--blush);
+    border-color: var(--brand);
+    color: var(--brand-ink);
+    font-weight: 700;
+  }
+  .rb-srp-body {
+    padding-block: 12px 44px;
+    gap: 12px;
+  }
+  .rb-mobile-ai-section {
+    display: grid;
+    gap: 6px;
+  }
+  .rb-mobile-ai-title {
+    font-size: 0.8rem;
+    font-weight: 800;
+    color: #7c3aed;
+  }
+  .rb-mobile-ai-bar {
+    display: flex;
+    border-radius: 14px;
+    padding: 2px 6px 2px 12px;
+    border-color: rgba(124, 58, 237, 0.35);
+  }
+  .rb-ai-go-pill {
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .rb-rtc-show-btn {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+    background: var(--blush);
+    color: var(--brand-ink);
+  }
+  .rb-rtc-btn-text {
+    display: none;
+  }
+  .rb-rtc-show-btn svg {
+    display: block;
+  }
+  .rb-modify-sheet-body {
+    padding: 14px;
+  }
+  .rb-modify-sheet-body .rb-search-fields-group {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 767px) {
+  .rb-bus-card {
+    padding: 13px 14px;
+    gap: 9px;
+  }
+  .rb-bus-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "time price"
+      "op rating";
+    gap: 10px 12px;
+    align-items: center;
+  }
+  .rb-bus-timeline {
+    grid-area: time;
+  }
+  .rb-bus-price-col {
+    grid-area: price;
+    display: grid;
+    grid-auto-flow: row;
+    justify-items: end;
+    gap: 1px;
+  }
+  .rb-bus-op {
+    grid-area: op;
+    min-width: 0;
+  }
+  .rb-bus-op-head h3 {
+    font-size: 0.94rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rb-bus-type {
+    font-size: 0.78rem;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rb-bus-rating-col {
+    grid-area: rating;
+    justify-content: flex-end;
+  }
+  .rb-bus-card-footer {
+    display: none;
+  }
+  .rb-bus-actions-row {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .rb-bus-feature-chips {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .rb-bus-feature-chips::-webkit-scrollbar {
+    display: none;
+  }
+  .rb-chip-feature {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 3px 8px;
+    font-size: 0.7rem;
+  }
+  .rb-view-seats-btn {
+    min-width: 0;
+    min-height: 32px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    flex-shrink: 0;
+    background: var(--blush);
+    color: var(--brand-ink);
+  }
+  .rb-view-seats-text {
+    display: none;
+  }
+  .rb-view-seats-chevron {
+    display: block;
+  }
+}
+
+@media (max-width: 639px) {
+  /* RedBus Mobile Home Transformation */
+  .ab-hero-banner {
+    display: none;
+  }
+  .ab-search-overlap {
+    margin-top: 0;
+    width: 100%;
+    padding: 0;
+  }
+  .ab-search-overlap .rb-search-card {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    border-top: 0;
+    box-shadow: none;
+    padding: 0 14px 20px;
+    background: var(--surface);
+  }
+  .ab-search-header {
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+    border-bottom: 0;
+  }
+  .ab-search-header-stack {
+    display: grid;
+    gap: 12px;
+    width: 100%;
+  }
+  .ab-mode-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    border-bottom: 1px solid var(--border);
+    margin-inline: -14px;
+    padding-inline: 8px;
+  }
+  .ab-mode-tab {
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 4px;
+    border-radius: 0;
+    font-size: 0.72rem;
+    text-align: center;
+    border-bottom: 2.5px solid transparent;
+  }
+  .ab-mode-tab.active {
+    background: transparent;
+    color: var(--brand);
+    border-bottom-color: var(--brand);
+  }
+  .ab-search-headline {
+    font-size: 1.18rem;
+    line-height: 1.25;
+  }
+  .rb-search-fields-group {
+    grid-template-columns: 1fr;
+    gap: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    background: var(--surface);
+  }
+  .rb-search-fields-group .rb-input-box {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    min-height: 58px;
+    padding: 8px 14px;
+    background: transparent;
+  }
+  .rb-search-fields-group .rb-route-group {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .rb-search-fields-group .rb-route-group > .rb-field-wrap:first-child .rb-input-box,
+  .rb-search-fields-group .rb-route-group > .rb-field-wrap:nth-of-type(2) .rb-input-box {
+    border-bottom: 1px solid var(--border);
+  }
+  .rb-search-fields-group .field-error {
+    padding: 2px 14px 8px;
+  }
+  .rb-search-fields-group .rb-swap-btn {
+    position: absolute;
+    right: 14px;
+    top: 50%;
+    transform: translateY(-50%) rotate(90deg);
+    margin: 0;
+    z-index: 4;
+  }
+  .rb-search-fields-group .rb-swap-btn:hover {
+    transform: translateY(-50%) rotate(270deg);
+  }
+  .rb-search-fields-group .rb-date-box {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .rb-search-fields-group .rb-date-trigger {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .rb-date-display {
+    font-size: 0.86rem;
+    white-space: nowrap;
+  }
+  .rb-date-pills {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .rb-date-pill {
+    padding: 6px 9px;
+    font-size: 0.72rem;
+  }
+  .rb-women-card {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    min-height: 58px;
+    margin-top: 12px;
+  }
+  .rb-search-cta-float {
+    position: static;
+    transform: none;
+    width: 100%;
+    max-width: none;
+    margin-top: 14px;
+  }
+  .rb-search-submit {
+    width: 100%;
+    min-height: 48px;
+  }
+  .ab-home-stack {
+    padding-block: 20px 44px;
+    gap: 28px;
+  }
+
+  /* Mobile Full-Screen City Selector Sheet */
+  .rb-field-wrap.mobile-open {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+  .rb-field-wrap.mobile-open .rb-city-back-btn {
+    display: inline-flex;
+  }
+  .rb-field-wrap.mobile-open .rb-input-box {
+    border: 1.5px solid var(--border-strong) !important;
+    border-radius: 999px !important;
+    min-height: 50px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+  .rb-field-wrap.mobile-open .rb-city-popover {
+    position: static;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    flex: 1;
+    overflow-y: auto;
+    border: 0;
+    box-shadow: none;
+    padding: 4px 0;
+  }
+  .rb-field-wrap.mobile-open .suggestion {
+    min-height: 50px;
   }
 }

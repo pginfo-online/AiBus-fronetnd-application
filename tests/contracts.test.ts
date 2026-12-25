@@ -5,9 +5,11 @@ import { checkout, hold, walletTopupIntent } from "@/src/api/contracts";
 import {
   CashfreeError,
   clearPendingPayment,
+  listRecentPendingPayments,
   readPendingPayment,
   resolveHostedCheckoutUrl,
   savePendingPayment,
+  verifyBookingPayment,
 } from "@/src/features/cashfree";
 import {
   daysAhead,
@@ -204,7 +206,44 @@ describe("Cashfree helpers and CSP", () => {
     vi.restoreAllMocks();
     clearPendingPayment("WTOPUP-1234");
     expect(readPendingPayment()).toBeNull();
+    expect(listRecentPendingPayments()).toEqual([]);
     expect(new CashfreeError("Payment cancelled").name).toBe("CashfreeError");
+  });
+
+  it("retries verifyBookingPayment on transient 502/network errors before succeeding", async () => {
+    const sessionStorage = memoryStorage();
+    const localStorage = memoryStorage();
+    vi.stubGlobal("window", { sessionStorage, localStorage });
+
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("network down"))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: false, error: { code: "BAD_GATEWAY" } }), {
+          status: 502,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              status: "SUCCESS",
+              booking: { id: "b1", status: "CONFIRMED" },
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await verifyBookingPayment(
+      { bookingId: "b1", merchantTxnId: "txn-1", gatewayOrderId: "ord-1" },
+      { maxAttempts: 4, intervalMs: 1 },
+    );
+    expect(res.status).toBe("SUCCESS");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("allows HTTPS bank 3DS form redirects in Content-Security-Policy", async () => {

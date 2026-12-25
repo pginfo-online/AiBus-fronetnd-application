@@ -251,7 +251,7 @@ function CityField({
   return (
     <div
       ref={root}
-      className="rb-field-wrap"
+      className={open ? "rb-field-wrap mobile-open" : "rb-field-wrap"}
       onBlur={(e) => {
         if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) {
           setOpen(false);
@@ -260,6 +260,20 @@ function CityField({
       }}
     >
       <div className={boxClass}>
+        {open && (
+          <button
+            type="button"
+            className="rb-city-back-btn"
+            aria-label={t(`Close ${label} picker`, `${label} बंद करें`)}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setOpen(false);
+              onFocusChange?.(false);
+            }}
+          >
+            <ChevronLeft size={20} aria-hidden />
+          </button>
+        )}
         <span className="rb-field-icon" aria-hidden>
           {icon === "from" ? <BusFront size={19} /> : <MapPin size={19} />}
         </span>
@@ -490,16 +504,20 @@ function CityField({
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-function CalendarPopover({
+export function CalendarPopover({
   value,
   minDate,
   onSelect,
   onClose,
+  className = "rb-date-popover",
+  asDialog = true,
 }: {
   value: string;
   minDate: string;
   onSelect: (date: string) => void;
   onClose: () => void;
+  className?: string;
+  asDialog?: boolean;
 }) {
   const t = useText();
   const initialDate =
@@ -533,11 +551,13 @@ function CalendarPopover({
     ).getUTCDate();
     // Monday-start index: Mon=0 .. Sun=6
     const startOffset = (first.getUTCDay() + 6) % 7;
-    const list: Array<{ date: string; day: number } | null> = [];
+    const list: Array<{ date: string; day: number; isSunday: boolean } | null> =
+      [];
     for (let i = 0; i < startOffset; i++) list.push(null);
     for (let d = 1; d <= daysInMonth; d++) {
       const iso = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-      list.push({ date: iso, day: d });
+      const col = (startOffset + d - 1) % 7;
+      list.push({ date: iso, day: d, isSunday: col === 6 });
     }
     return list;
   }, [viewYear, viewMonth]);
@@ -550,13 +570,24 @@ function CalendarPopover({
 
   return (
     <div
-      className="rb-date-popover"
-      role="dialog"
-      aria-label={t("Select journey date", "यात्रा तिथि चुनें")}
+      className={className}
+      role={asDialog ? "dialog" : undefined}
+      aria-label={asDialog ? t("Select journey date", "यात्रा तिथि चुनें") : undefined}
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
       }}
     >
+      <div className="rb-cal-sheet-head">
+        <strong>{t("Select Date", "तिथि चुनें")}</strong>
+        <button
+          type="button"
+          className="icon-button"
+          onClick={onClose}
+          aria-label={t("Close calendar", "कैलेंडर बंद करें")}
+        >
+          <X size={16} aria-hidden />
+        </button>
+      </div>
       <div className="rb-cal-header">
         <button
           type="button"
@@ -579,7 +610,9 @@ function CalendarPopover({
       </div>
       <div className="rb-cal-weekdays" aria-hidden>
         {WEEKDAYS.map((wd) => (
-          <span key={wd}>{wd}</span>
+          <span key={wd} className={wd === "Sun" ? "sunday" : undefined}>
+            {wd}
+          </span>
         ))}
       </div>
       <div className="rb-cal-grid">
@@ -588,6 +621,14 @@ function CalendarPopover({
           const disabled = cell.date < minDate;
           const isToday = cell.date === minDate;
           const isSelected = cell.date === value;
+          const cls = [
+            "rb-cal-day",
+            isSelected ? "selected" : "",
+            !isSelected && isToday ? "today" : "",
+            cell.isSunday ? "sunday" : "",
+          ]
+            .filter(Boolean)
+            .join(" ");
           return (
             <button
               key={cell.date}
@@ -597,13 +638,7 @@ function CalendarPopover({
               aria-current={isToday ? "date" : undefined}
               aria-label={cell.date}
               data-today={isToday ? "true" : undefined}
-              className={
-                isSelected
-                  ? "rb-cal-day selected"
-                  : isToday
-                    ? "rb-cal-day today"
-                    : "rb-cal-day"
-              }
+              className={cls}
               onClick={() => onSelect(cell.date)}
             >
               {cell.day}
@@ -771,160 +806,162 @@ export function SearchBox({
           <div className="ab-search-header">{headerSlot}</div>
         )}
         <div className="rb-search-row">
-          <div className="rb-route-group">
-            <CityField
-              label={t("From", "कहाँ से")}
-              icon="from"
-              value={draft.from}
-              cityId={draft.fromCityId}
-              error={errors.from}
-              anyFocused={activeField !== null && activeField !== "from"}
-              onFocusChange={(f) => setActiveField(f ? "from" : null)}
-              onPickRoute={(rt) => {
-                setDraft((prev) => ({
-                  ...prev,
-                  fromCityId: rt.fromCityId,
-                  toCityId: rt.toCityId,
-                  from: rt.from,
-                  to: rt.to,
-                }));
-                setErrors((e) => ({ ...e, from: undefined, to: undefined }));
-                setActiveField(null);
-              }}
-              onPick={(selected, typed, pickedFromList) => {
-                setDraft((prev) => ({
-                  ...prev,
-                  from: typed,
-                  fromCityId: selected?.providerCityId,
-                }));
-                if (selected) {
-                  setErrors((e) => ({ ...e, from: undefined }));
-                  if (pickedFromList && !draft.toCityId) {
-                    requestAnimationFrame(() => toInputRef.current?.focus());
-                  }
-                }
-              }}
-            />
-            <button
-              type="button"
-              className="rb-swap-btn"
-              onClick={swap}
-              aria-label={t("Swap cities", "शहर बदलें")}
-            >
-              <ArrowLeftRight size={16} aria-hidden />
-            </button>
-            <CityField
-              label={t("To", "कहाँ तक")}
-              icon="to"
-              value={draft.to}
-              cityId={draft.toCityId}
-              error={errors.to}
-              inputRef={toInputRef}
-              anyFocused={activeField !== null && activeField !== "to"}
-              onFocusChange={(f) => setActiveField(f ? "to" : null)}
-              onPick={(selected, typed) => {
-                setDraft((prev) => ({
-                  ...prev,
-                  to: typed,
-                  toCityId: selected?.providerCityId,
-                }));
-                if (selected) setErrors((e) => ({ ...e, to: undefined }));
-              }}
-            />
-          </div>
-
-          <div ref={dateWrapRef} className="rb-date-group">
-            <div
-              className={[
-                "rb-input-box rb-date-box",
-                errors.journeyDate ? "invalid" : "",
-                calendarOpen
-                  ? "focused"
-                  : activeField !== null && activeField !== "date"
-                    ? "dimmed"
-                    : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-            >
-              <button
-                type="button"
-                className="rb-date-trigger"
-                aria-expanded={calendarOpen}
-                aria-haspopup="dialog"
-                onClick={() => {
-                  const next = !calendarOpen;
-                  setCalendarOpen(next);
-                  setActiveField(next ? "date" : null);
-                }}
-              >
-                <span className="rb-field-icon" aria-hidden>
-                  <Calendar size={19} />
-                </span>
-                <span className="rb-field-inner">
-                  <span className="rb-field-label">
-                    {t("Date of Journey", "यात्रा की तिथि")}
-                  </span>
-                  <span className="rb-date-display">
-                    <strong>{formattedDate}</strong>{" "}
-                    <small className="muted">{relativeTag}</small>
-                  </span>
-                </span>
-              </button>
-              <div className="rb-date-pills">
-                <button
-                  type="button"
-                  className={
-                    draft.journeyDate === today
-                      ? "rb-date-pill active"
-                      : "rb-date-pill"
-                  }
-                  onClick={() => {
-                    setDraft((prev) => ({ ...prev, journeyDate: today }));
-                    setErrors((err) => ({ ...err, journeyDate: undefined }));
-                    setCalendarOpen(false);
-                  }}
-                >
-                  {t("Today", "आज")}
-                </button>
-                <button
-                  type="button"
-                  className={
-                    draft.journeyDate === tomorrow
-                      ? "rb-date-pill active"
-                      : "rb-date-pill"
-                  }
-                  onClick={() => {
-                    setDraft((prev) => ({ ...prev, journeyDate: tomorrow }));
-                    setErrors((err) => ({ ...err, journeyDate: undefined }));
-                    setCalendarOpen(false);
-                  }}
-                >
-                  {t("Tomorrow", "कल")}
-                </button>
-              </div>
-            </div>
-            {calendarOpen && (
-              <CalendarPopover
-                value={draft.journeyDate}
-                minDate={today}
-                onSelect={(date) => {
-                  setDraft((prev) => ({ ...prev, journeyDate: date }));
-                  setErrors((err) => ({ ...err, journeyDate: undefined }));
-                  setCalendarOpen(false);
+          <div className="rb-search-fields-group">
+            <div className="rb-route-group">
+              <CityField
+                label={t("From", "कहाँ से")}
+                icon="from"
+                value={draft.from}
+                cityId={draft.fromCityId}
+                error={errors.from}
+                anyFocused={activeField !== null && activeField !== "from"}
+                onFocusChange={(f) => setActiveField(f ? "from" : null)}
+                onPickRoute={(rt) => {
+                  setDraft((prev) => ({
+                    ...prev,
+                    fromCityId: rt.fromCityId,
+                    toCityId: rt.toCityId,
+                    from: rt.from,
+                    to: rt.to,
+                  }));
+                  setErrors((e) => ({ ...e, from: undefined, to: undefined }));
                   setActiveField(null);
                 }}
-                onClose={() => {
-                  setCalendarOpen(false);
-                  setActiveField(null);
+                onPick={(selected, typed, pickedFromList) => {
+                  setDraft((prev) => ({
+                    ...prev,
+                    from: typed,
+                    fromCityId: selected?.providerCityId,
+                  }));
+                  if (selected) {
+                    setErrors((e) => ({ ...e, from: undefined }));
+                    if (pickedFromList && !draft.toCityId) {
+                      requestAnimationFrame(() => toInputRef.current?.focus());
+                    }
+                  }
                 }}
               />
-            )}
-            {errors.journeyDate && (
-              <small role="alert" className="field-error">
-                {errors.journeyDate}
-              </small>
-            )}
+              <button
+                type="button"
+                className="rb-swap-btn"
+                onClick={swap}
+                aria-label={t("Swap cities", "शहर बदलें")}
+              >
+                <ArrowLeftRight size={16} aria-hidden />
+              </button>
+              <CityField
+                label={t("To", "कहाँ तक")}
+                icon="to"
+                value={draft.to}
+                cityId={draft.toCityId}
+                error={errors.to}
+                inputRef={toInputRef}
+                anyFocused={activeField !== null && activeField !== "to"}
+                onFocusChange={(f) => setActiveField(f ? "to" : null)}
+                onPick={(selected, typed) => {
+                  setDraft((prev) => ({
+                    ...prev,
+                    to: typed,
+                    toCityId: selected?.providerCityId,
+                  }));
+                  if (selected) setErrors((e) => ({ ...e, to: undefined }));
+                }}
+              />
+            </div>
+
+            <div ref={dateWrapRef} className="rb-date-group">
+              <div
+                className={[
+                  "rb-input-box rb-date-box",
+                  errors.journeyDate ? "invalid" : "",
+                  calendarOpen
+                    ? "focused"
+                    : activeField !== null && activeField !== "date"
+                      ? "dimmed"
+                      : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              >
+                <button
+                  type="button"
+                  className="rb-date-trigger"
+                  aria-expanded={calendarOpen}
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    const next = !calendarOpen;
+                    setCalendarOpen(next);
+                    setActiveField(next ? "date" : null);
+                  }}
+                >
+                  <span className="rb-field-icon" aria-hidden>
+                    <Calendar size={19} />
+                  </span>
+                  <span className="rb-field-inner">
+                    <span className="rb-field-label">
+                      {t("Date of Journey", "यात्रा की तिथि")}
+                    </span>
+                    <span className="rb-date-display">
+                      <strong>{formattedDate}</strong>{" "}
+                      <small className="muted">{relativeTag}</small>
+                    </span>
+                  </span>
+                </button>
+                <div className="rb-date-pills">
+                  <button
+                    type="button"
+                    className={
+                      draft.journeyDate === today
+                        ? "rb-date-pill active"
+                        : "rb-date-pill"
+                    }
+                    onClick={() => {
+                      setDraft((prev) => ({ ...prev, journeyDate: today }));
+                      setErrors((err) => ({ ...err, journeyDate: undefined }));
+                      setCalendarOpen(false);
+                    }}
+                  >
+                    {t("Today", "आज")}
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      draft.journeyDate === tomorrow
+                        ? "rb-date-pill active"
+                        : "rb-date-pill"
+                    }
+                    onClick={() => {
+                      setDraft((prev) => ({ ...prev, journeyDate: tomorrow }));
+                      setErrors((err) => ({ ...err, journeyDate: undefined }));
+                      setCalendarOpen(false);
+                    }}
+                  >
+                    {t("Tomorrow", "कल")}
+                  </button>
+                </div>
+              </div>
+              {calendarOpen && (
+                <CalendarPopover
+                  value={draft.journeyDate}
+                  minDate={today}
+                  onSelect={(date) => {
+                    setDraft((prev) => ({ ...prev, journeyDate: date }));
+                    setErrors((err) => ({ ...err, journeyDate: undefined }));
+                    setCalendarOpen(false);
+                    setActiveField(null);
+                  }}
+                  onClose={() => {
+                    setCalendarOpen(false);
+                    setActiveField(null);
+                  }}
+                />
+              )}
+              {errors.journeyDate && (
+                <small role="alert" className="field-error">
+                  {errors.journeyDate}
+                </small>
+              )}
+            </div>
           </div>
 
           {!compact && (
@@ -940,13 +977,17 @@ export function SearchBox({
                   </small>
                 </div>
               </div>
-              <input
-                type="checkbox"
-                role="switch"
-                checked={womenOnly}
-                onChange={(e) => setWomenOnly(e.target.checked)}
-                aria-label={t("Booking for women", "महिलाओं के लिए बुकिंग")}
-              />
+              <span className="rb-switch">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="rb-switch-input"
+                  checked={womenOnly}
+                  onChange={(e) => setWomenOnly(e.target.checked)}
+                  aria-label={t("Booking for women", "महिलाओं के लिए बुकिंग")}
+                />
+                <span className="rb-switch-track" aria-hidden />
+              </span>
             </label>
           )}
 

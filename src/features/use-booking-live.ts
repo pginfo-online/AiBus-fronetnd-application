@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 export const TRANSITIONAL_BOOKING_STATUSES = new Set([
@@ -32,8 +32,8 @@ export interface LiveBookingEvent {
 
 /**
  * Subscribes to server-sent booking status events so post-payment updates
- * arrive instantaneously without requiring a manual page refresh.
- * Always pairs cleanly with adaptive React Query polling as a proxy-safe fallback.
+ * arrive instantaneously without tearing down the stream across transitional states.
+ * Pairs with visibility/online resume listeners and adaptive React Query polling.
  */
 export function useBookingLive(
   bookingId: string | undefined,
@@ -42,14 +42,36 @@ export function useBookingLive(
   const client = useQueryClient();
   const [connected, setConnected] = useState(false);
   const [lastEvent, setLastEvent] = useState<LiveBookingEvent | null>(null);
+  const statusRef = useRef(currentStatus);
+
+  useEffect(() => {
+    statusRef.current = currentStatus;
+  }, [currentStatus]);
 
   const shouldListen =
     Boolean(bookingId) &&
     Boolean(currentStatus && TRANSITIONAL_BOOKING_STATUSES.has(currentStatus));
 
   useEffect(() => {
-    if (!bookingId || !shouldListen || typeof EventSource === "undefined") {
+    if (!bookingId || !shouldListen) {
       return;
+    }
+
+    const syncNow = () => {
+      if (document.visibilityState === "hidden") return;
+      void client.invalidateQueries({
+        queryKey: ["session", "booking", bookingId],
+      });
+    };
+
+    window.addEventListener("online", syncNow);
+    document.addEventListener("visibilitychange", syncNow);
+
+    if (typeof EventSource === "undefined") {
+      return () => {
+        window.removeEventListener("online", syncNow);
+        document.removeEventListener("visibilitychange", syncNow);
+      };
     }
 
     let closed = false;
@@ -67,13 +89,20 @@ export function useBookingLive(
         const payload = JSON.parse(
           (evt as MessageEvent<string>).data,
         ) as LiveBookingEvent;
-        if (payload.bookingId !== bookingId || payload.status === currentStatus)
-          return;
-        setLastEvent(payload);
-        void client.invalidateQueries({
-          queryKey: ["session", "booking", bookingId],
-        });
+        if (payload.bookingId !== bookingId) return;
+        if (payload.status !== statusRef.current || payload.pnrNumber) {
+          setLastEvent(payload);
+          void client.invalidateQueries({
+            queryKey: ["session", "booking", bookingId],
+          });
+          void client.invalidateQueries({
+            queryKey: ["session", "bookings"],
+          });
+        }
         if (TERMINAL_BOOKING_STATUSES.has(payload.status)) {
+          void client.invalidateQueries({
+            queryKey: ["session", "profile"],
+          });
           source.close();
           setConnected(false);
         }
@@ -84,15 +113,16 @@ export function useBookingLive(
 
     source.onerror = () => {
       if (!closed) setConnected(false);
-      // Browser auto-reconnects SSE; React Query polling covers any gap.
     };
 
     return () => {
       closed = true;
       source.close();
       setConnected(false);
+      window.removeEventListener("online", syncNow);
+      document.removeEventListener("visibilitychange", syncNow);
     };
-  }, [bookingId, shouldListen, currentStatus, client]);
+  }, [bookingId, shouldListen, client]);
 
   return { connected: shouldListen && connected, lastEvent };
 }

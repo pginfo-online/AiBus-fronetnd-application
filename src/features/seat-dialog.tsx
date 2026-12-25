@@ -64,6 +64,10 @@ import {
 } from "./checkout-requests";
 import { SeatMap } from "./seat-map";
 
+function isHoldExpired(expiresAt: string): boolean {
+  return Date.parse(expiresAt) <= Date.now();
+}
+
 export default function SeatDialog({
   bus,
   journey: trip,
@@ -85,6 +89,10 @@ export default function SeatDialog({
   >("highlights");
   const [showAllBoarding, setShowAllBoarding] = useState(false);
   const [showAllDropping, setShowAllDropping] = useState(false);
+  const [mobileStopPanel, setMobileStopPanel] = useState<
+    "boarding" | "dropping" | "both"
+  >("boarding");
+  const [mobileTripOpen, setMobileTripOpen] = useState(false);
   const [priceBreakupOpen, setPriceBreakupOpen] = useState(false);
   const [pricing, setPricing] = useState<{
     totalFare: number;
@@ -278,6 +286,15 @@ export default function SeatDialog({
 
   function move(next: 0 | 1 | 2) {
     setPriceBreakupOpen(false);
+    if (next === 1) {
+      setMobileStopPanel(
+        !effectiveBoarding
+          ? "boarding"
+          : !effectiveDropping
+            ? "dropping"
+            : "both",
+      );
+    }
     setStep(next);
     requestAnimationFrame(() => heading.current?.focus());
   }
@@ -393,7 +410,7 @@ export default function SeatDialog({
       router.push("/bookings/" + current.booking.id + "?live=1");
       return;
     }
-    if (Date.parse(current.expiresAt) <= Date.now()) {
+    if (isHoldExpired(current.expiresAt)) {
       clearPendingPayment(current.paymentIntent.merchantTxnId);
       setPayment("expired");
       setError(
@@ -1251,85 +1268,162 @@ export default function SeatDialog({
                   </div>
                 </div>
                 <div className="two-cols stops">
-                  <fieldset>
-                    <legend>{t("Boarding point", "चढ़ने का स्थान")}</legend>
-                    {filteredPick.length ? (
-                      filteredPick.map((point) => (
-                        <label
-                          className={
-                            effectiveBoarding === point.PickupCode
-                              ? "stop active"
-                              : "stop"
-                          }
-                          key={point.PickupCode}
-                        >
-                          <input
-                            type="radio"
-                            name="boarding"
-                            checked={effectiveBoarding === point.PickupCode}
-                            onChange={() => setBoarding(point.PickupCode)}
-                          />
-                          <span>
-                            <strong>
-                              {departureTime(point.PickupTime)} ·{" "}
-                              {point.PickupName}
-                            </strong>
-                            <small>
-                              {[point.Address, point.Landmark, point.Contact]
-                                .filter(Boolean)
-                                .join(" · ") || t("Main stop", "मुख्य स्टॉप")}
-                            </small>
-                          </span>
-                        </label>
-                      ))
-                    ) : (
-                      <p className="muted">
-                        {t(
-                          "No matching boarding points.",
-                          "कोई बोर्डिंग पॉइंट नहीं मिला।",
-                        )}
-                      </p>
-                    )}
+                  <fieldset className="rb-stop-acc">
+                    <legend className="sr-only">
+                      {t("Boarding point", "चढ़ने का स्थान")}
+                    </legend>
+                    <button
+                      type="button"
+                      className="rb-stop-acc-trigger"
+                      aria-expanded={mobileStopPanel !== "dropping"}
+                      onClick={() =>
+                        setMobileStopPanel((curr) =>
+                          curr === "boarding" ? "both" : "boarding",
+                        )
+                      }
+                    >
+                      <div>
+                        <strong>{t("Boarding point", "चढ़ने का स्थान")}</strong>
+                        <small className="muted">
+                          {pickup
+                            ? `${departureTime(pickup.PickupTime)} · ${pickup.PickupName}`
+                            : t("Select boarding point", "बोर्डिंग पॉइंट चुनें")}
+                        </small>
+                      </div>
+                      <ChevronDown
+                        size={16}
+                        aria-hidden
+                        className={
+                          mobileStopPanel !== "dropping" ? "rotated" : undefined
+                        }
+                      />
+                    </button>
+                    <div
+                      className={
+                        mobileStopPanel === "dropping"
+                          ? "rb-stop-acc-body collapsed"
+                          : "rb-stop-acc-body"
+                      }
+                    >
+                      {filteredPick.length ? (
+                        filteredPick.map((point) => (
+                          <label
+                            className={
+                              effectiveBoarding === point.PickupCode
+                                ? "stop active"
+                                : "stop"
+                            }
+                            key={point.PickupCode}
+                          >
+                            <input
+                              type="radio"
+                              name="boarding"
+                              checked={effectiveBoarding === point.PickupCode}
+                              onChange={() => {
+                                setBoarding(point.PickupCode);
+                                if (!effectiveDropping) {
+                                  setMobileStopPanel("dropping");
+                                }
+                              }}
+                            />
+                            <span>
+                              <strong>
+                                {departureTime(point.PickupTime)} ·{" "}
+                                {point.PickupName}
+                              </strong>
+                              <small>
+                                {[point.Address, point.Landmark, point.Contact]
+                                  .filter(Boolean)
+                                  .join(" · ") || t("Main stop", "मुख्य स्टॉप")}
+                              </small>
+                            </span>
+                          </label>
+                        ))
+                      ) : (
+                        <p className="muted">
+                          {t(
+                            "No matching boarding points.",
+                            "कोई बोर्डिंग पॉइंट नहीं मिला।",
+                          )}
+                        </p>
+                      )}
+                    </div>
                   </fieldset>
-                  <fieldset>
-                    <legend>{t("Dropping point", "उतरने का स्थान")}</legend>
-                    {filteredDrop.length ? (
-                      filteredDrop.map((point) => (
-                        <label
-                          className={
-                            effectiveDropping === point.DropoffCode
-                              ? "stop active"
-                              : "stop"
-                          }
-                          key={point.DropoffCode}
-                        >
-                          <input
-                            type="radio"
-                            name="dropping"
-                            checked={effectiveDropping === point.DropoffCode}
-                            onChange={() => setDropping(point.DropoffCode)}
-                          />
-                          <span>
-                            <strong>
-                              {departureTime(point.DropoffTime)} ·{" "}
-                              {point.DropoffName}
-                            </strong>
-                            <small>
-                              {[point.Address, point.Landmark, point.Contact]
-                                .filter(Boolean)
-                                .join(" · ") || t("Main stop", "मुख्य स्टॉप")}
-                            </small>
-                          </span>
-                        </label>
-                      ))
-                    ) : (
-                      <p className="muted">
-                        {t(
-                          "No matching dropping points.",
-                          "कोई ड्रॉपिंग पॉइंट नहीं मिला।",
-                        )}
-                      </p>
-                    )}
+                  <fieldset className="rb-stop-acc">
+                    <legend className="sr-only">
+                      {t("Dropping point", "उतरने का स्थान")}
+                    </legend>
+                    <button
+                      type="button"
+                      className="rb-stop-acc-trigger"
+                      aria-expanded={mobileStopPanel !== "boarding"}
+                      onClick={() =>
+                        setMobileStopPanel((curr) =>
+                          curr === "dropping" ? "both" : "dropping",
+                        )
+                      }
+                    >
+                      <div>
+                        <strong>{t("Dropping point", "उतरने का स्थान")}</strong>
+                        <small className="muted">
+                          {dropoff
+                            ? `${departureTime(dropoff.DropoffTime)} · ${dropoff.DropoffName}`
+                            : t("Select dropping point", "ड्रॉपिंग पॉइंट चुनें")}
+                        </small>
+                      </div>
+                      <ChevronDown
+                        size={16}
+                        aria-hidden
+                        className={
+                          mobileStopPanel !== "boarding" ? "rotated" : undefined
+                        }
+                      />
+                    </button>
+                    <div
+                      className={
+                        mobileStopPanel === "boarding"
+                          ? "rb-stop-acc-body collapsed"
+                          : "rb-stop-acc-body"
+                      }
+                    >
+                      {filteredDrop.length ? (
+                        filteredDrop.map((point) => (
+                          <label
+                            className={
+                              effectiveDropping === point.DropoffCode
+                                ? "stop active"
+                                : "stop"
+                            }
+                            key={point.DropoffCode}
+                          >
+                            <input
+                              type="radio"
+                              name="dropping"
+                              checked={effectiveDropping === point.DropoffCode}
+                              onChange={() => setDropping(point.DropoffCode)}
+                            />
+                            <span>
+                              <strong>
+                                {departureTime(point.DropoffTime)} ·{" "}
+                                {point.DropoffName}
+                              </strong>
+                              <small>
+                                {[point.Address, point.Landmark, point.Contact]
+                                  .filter(Boolean)
+                                  .join(" · ") || t("Main stop", "मुख्य स्टॉप")}
+                              </small>
+                            </span>
+                          </label>
+                        ))
+                      ) : (
+                        <p className="muted">
+                          {t(
+                            "No matching dropping points.",
+                            "कोई ड्रॉपिंग पॉइंट नहीं मिला।",
+                          )}
+                        </p>
+                      )}
+                    </div>
                   </fieldset>
                 </div>
               </div>
@@ -1343,6 +1437,44 @@ export default function SeatDialog({
                       ? t("Payment and booking status", "भुगतान और बुकिंग स्थिति")
                       : t("Passenger information", "यात्री जानकारी")}
                   </h2>
+                  {!order && (
+                    <div className="rb-mobile-trip-summary">
+                      <div className="rb-mobile-trip-top">
+                        <div>
+                          <strong>{bus.CompanyName}</strong>
+                          <small className="muted">
+                            {pickup
+                              ? departureTime(pickup.PickupTime)
+                              : departureTime(bus.DepartureTime)}{" "}
+                            {pickup?.PickupName || trip.from} →{" "}
+                            {dropoff
+                              ? departureTime(dropoff.DropoffTime)
+                              : departureTime(bus.ArrivalTime)}{" "}
+                            {dropoff?.DropoffName || trip.to}
+                          </small>
+                        </div>
+                        <button
+                          type="button"
+                          className="rb-link-cta"
+                          onClick={() => setMobileTripOpen((v) => !v)}
+                        >
+                          {mobileTripOpen
+                            ? t("Hide", "छुपाएँ")
+                            : t("View details", "विवरण")}
+                        </button>
+                      </div>
+                      {mobileTripOpen && (
+                        <div className="rb-mobile-trip-extra">
+                          <span>
+                            {selected.length}{" "}
+                            {selected.length === 1 ? "seat" : "seats"} (
+                            {selected.map((s) => s.seat_no).join(", ")})
+                          </span>
+                          <span>{bus.BusTypeName}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {session.isPending && (
                     <Skeleton label="Checking your session" rows={1} />
                   )}

@@ -6,14 +6,17 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowRight,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
 import { api } from "@/src/api/client";
 import { booking, bookingPage } from "@/src/api/contracts";
-import { useText } from "@/src/components/providers";
+import { useText, useToast } from "@/src/components/providers";
+import { isSignedOut, SignIn } from "@/src/features/auth";
 import {
   clearPendingPayment,
   readPendingPayment,
@@ -22,7 +25,7 @@ import {
 } from "@/src/features/cashfree";
 
 type ReturnState = {
-  phase: "verifying" | "success" | "pending" | "failed";
+  phase: "verifying" | "success" | "pending" | "failed" | "auth_required";
   kind: "booking" | "wallet" | "unknown";
   bookingId?: string;
   messageEn: string;
@@ -35,6 +38,7 @@ export function PaymentReturn() {
   const router = useRouter();
   const params = useSearchParams();
   const client = useQueryClient();
+  const showToast = useToast((s) => s.show);
   const orderIdParam =
     params.get("order_id") ||
     params.get("merchantTxnId") ||
@@ -44,6 +48,7 @@ export function PaymentReturn() {
   const kindParam = params.get("kind");
 
   const [attempt, setAttempt] = useState(0);
+  const [copiedRef, setCopiedRef] = useState(false);
   const [state, setState] = useState<ReturnState>({
     phase: "verifying",
     kind:
@@ -61,6 +66,14 @@ export function PaymentReturn() {
     let redirectTimer: ReturnType<typeof setTimeout> | undefined;
 
     async function resolvePayment() {
+      setState((prev) => ({
+        ...prev,
+        phase: "verifying",
+        rawError: undefined,
+        messageEn: "Confirming payment status securely with Cashfree…",
+        messageHi: "Cashfree के साथ भुगतान स्थिति सत्यापित हो रही है…",
+      }));
+
       const pending = readPendingPayment(orderIdParam);
       const isWallet =
         kindParam === "wallet" ||
@@ -96,6 +109,17 @@ export function PaymentReturn() {
           );
         } catch (err) {
           if (controller.signal.aborted) return;
+          if (isSignedOut(err)) {
+            setState({
+              phase: "auth_required",
+              kind: "wallet",
+              messageEn:
+                "Please sign in again to finish verifying your wallet top-up.",
+              messageHi:
+                "वॉलेट टॉप-अप सत्यापित करने के लिए कृपया फिर से साइन इन करें।",
+            });
+            return;
+          }
           const msg = err instanceof Error ? err.message : "";
           setState({
             phase: /timed out|not confirmed/i.test(msg) ? "pending" : "failed",
@@ -113,6 +137,7 @@ export function PaymentReturn() {
         (pending?.kind === "booking" ? pending.bookingId : undefined);
       let merchantTxnId = pending?.merchantTxnId || orderIdParam || undefined;
       let gatewayOrderId = pending?.gatewayOrderId;
+      let sawAuthError = false;
 
       if (resolvedBookingId && !gatewayOrderId && merchantTxnId) {
         try {
@@ -129,12 +154,12 @@ export function PaymentReturn() {
             merchantTxnId = match.merchantTxnId;
             gatewayOrderId = match.gatewayOrderId || match.merchantTxnId;
           }
-        } catch {
-          // Fall back to my-bookings or omit optional gatewayOrderId
+        } catch (err) {
+          if (isSignedOut(err)) sawAuthError = true;
         }
       }
 
-      if ((!resolvedBookingId || !gatewayOrderId) && orderIdParam) {
+      if ((!resolvedBookingId || !gatewayOrderId) && orderIdParam && !sawAuthError) {
         try {
           const recent = await api("bookings/my-bookings", bookingPage, {
             session: true,
@@ -170,7 +195,6 @@ export function PaymentReturn() {
               candidateIds.push(item.id);
             }
           }
-          // Summary listings omit payment rows on the backend; inspect recent active candidates if needed.
           if (!resolvedBookingId || !gatewayOrderId) {
             for (const candidateId of candidateIds) {
               if (controller.signal.aborted) break;
@@ -195,9 +219,22 @@ export function PaymentReturn() {
               }
             }
           }
-        } catch {
-          // Leave missing; handled gracefully below
+        } catch (err) {
+          if (isSignedOut(err)) sawAuthError = true;
         }
+      }
+
+      if (sawAuthError) {
+        setState({
+          phase: "auth_required",
+          kind: "booking",
+          bookingId: resolvedBookingId,
+          messageEn:
+            "Your session timed out during bank verification. Sign in to complete ticket confirmation.",
+          messageHi:
+            "बैंक सत्यापन के दौरान आपका सत्र समाप्त हो गया। टिकट पुष्टि के लिए साइन इन करें।",
+        });
+        return;
       }
 
       if (!resolvedBookingId || !merchantTxnId) {
@@ -222,8 +259,18 @@ export function PaymentReturn() {
               900,
             );
             return;
-          } catch {
-            // Fall through to manual pending recovery
+          } catch (err) {
+            if (isSignedOut(err)) {
+              setState({
+                phase: "auth_required",
+                kind: "unknown",
+                messageEn:
+                  "Please sign in to verify this Cashfree payment order.",
+                messageHi:
+                  "इस Cashfree भुगतान ऑर्डर को सत्यापित करने के लिए साइन इन करें।",
+              });
+              return;
+            }
           }
         }
         setState({
@@ -240,6 +287,7 @@ export function PaymentReturn() {
       setState({
         phase: "verifying",
         kind: "booking",
+        bookingId: resolvedBookingId,
         messageEn: "Confirming your bus booking payment with Cashfree…",
         messageHi: "Cashfree से आपकी बस बुकिंग भुगतान की पुष्टि हो रही है…",
       });
@@ -318,6 +366,18 @@ export function PaymentReturn() {
         });
       } catch (err) {
         if (controller.signal.aborted) return;
+        if (isSignedOut(err)) {
+          setState({
+            phase: "auth_required",
+            kind: "booking",
+            bookingId: resolvedBookingId,
+            messageEn:
+              "Please sign in again to verify your payment and issue your ticket.",
+            messageHi:
+              "अपना भुगतान सत्यापित करने और टिकट जारी करने के लिए फिर से साइन इन करें।",
+          });
+          return;
+        }
         setState({
           phase: "pending",
           kind: "booking",
@@ -337,6 +397,16 @@ export function PaymentReturn() {
     };
   }, [attempt, bookingIdParam, client, kindParam, orderIdParam, router]);
 
+  async function copyOrderRef() {
+    if (!orderIdParam) return;
+    try {
+      await navigator.clipboard.writeText(orderIdParam);
+      setCopiedRef(true);
+      showToast(t("Order reference copied", "ऑर्डर संदर्भ कॉपी हुआ"));
+      setTimeout(() => setCopiedRef(false), 1800);
+    } catch {}
+  }
+
   return (
     <section
       className="panel padded stack ab-payment-return"
@@ -347,7 +417,9 @@ export function PaymentReturn() {
           <RefreshCw size={26} className="rb-spin" />
         )}
         {state.phase === "success" && <CheckCircle2 size={28} />}
-        {state.phase === "pending" && <Clock size={26} />}
+        {(state.phase === "pending" || state.phase === "auth_required") && (
+          <Clock size={26} />
+        )}
         {state.phase === "failed" && <AlertTriangle size={26} />}
       </div>
 
@@ -360,6 +432,8 @@ export function PaymentReturn() {
         {state.phase === "success" && t("Payment confirmed!", "भुगतान सफल!")}
         {state.phase === "pending" &&
           t("Payment awaiting confirmation", "भुगतान पुष्टि की प्रतीक्षा")}
+        {state.phase === "auth_required" &&
+          t("Sign in to confirm payment", "भुगतान पुष्टि के लिए साइन इन करें")}
         {state.phase === "failed" &&
           t("Payment not completed", "भुगतान पूरा नहीं हुआ")}
       </h1>
@@ -368,14 +442,79 @@ export function PaymentReturn() {
         {state.rawError || t(state.messageEn, state.messageHi)}
       </p>
 
+      {(state.phase === "verifying" || state.phase === "success") && (
+        <ol
+          className="ab-live-tracker"
+          aria-label={t("Verification progress", "सत्यापन चरण")}
+        >
+          <li className="ab-tracker-step done">
+            <span className="ab-tracker-dot" aria-hidden>
+              <Check size={13} />
+            </span>
+            <div>
+              <strong>{t("Returned from Cashfree", "Cashfree से वापसी")}</strong>
+              <small>{t("Order reference received", "ऑर्डर संदर्भ प्राप्त")}</small>
+            </div>
+          </li>
+          <li
+            className={`ab-tracker-step ${state.phase === "success" ? "done" : "active"}`}
+          >
+            <span className="ab-tracker-dot" aria-hidden>
+              {state.phase === "success" ? <Check size={13} /> : 2}
+            </span>
+            <div>
+              <strong>
+                {t("Verifying payment status", "भुगतान स्थिति सत्यापन")}
+              </strong>
+              <small>
+                {t("Checking gateway & bank settlement", "गेटवे पुष्टि की जाँच")}
+              </small>
+            </div>
+          </li>
+          <li
+            className={`ab-tracker-step ${state.phase === "success" ? "done" : "pending"}`}
+          >
+            <span className="ab-tracker-dot" aria-hidden>
+              {state.phase === "success" ? <Check size={13} /> : 3}
+            </span>
+            <div>
+              <strong>
+                {state.kind === "wallet"
+                  ? t("Crediting AiBus Wallet", "वॉलेट में राशि जमा")
+                  : t("Opening live e-ticket", "लाइव ई-टिकट खोलना")}
+              </strong>
+              <small>
+                {t("Instant synchronization", "त्वरित सिंक्रोनाइज़ेशन")}
+              </small>
+            </div>
+          </li>
+        </ol>
+      )}
+
       {orderIdParam && (
-        <small className="muted">
-          {t("Order reference", "ऑर्डर संदर्भ")}: <code>{orderIdParam}</code>
-        </small>
+        <div className="ab-return-ref-row">
+          <small className="muted">
+            {t("Order reference", "ऑर्डर संदर्भ")}: <code>{orderIdParam}</code>
+          </small>
+          <button
+            type="button"
+            className="ab-copy-mini"
+            onClick={() => void copyOrderRef()}
+            aria-label={t("Copy order reference", "ऑर्डर संदर्भ कॉपी करें")}
+          >
+            {copiedRef ? <Check size={13} /> : <Copy size={13} />}
+          </button>
+        </div>
+      )}
+
+      {state.phase === "auth_required" && (
+        <div className="ab-return-signin">
+          <SignIn compact onSuccess={() => setAttempt((a) => a + 1)} />
+        </div>
       )}
 
       <div className="ab-return-actions">
-        {state.phase === "pending" && (
+        {(state.phase === "pending" || state.phase === "failed") && (
           <button
             type="button"
             className="button primary pill-btn"
