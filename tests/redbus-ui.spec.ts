@@ -102,11 +102,22 @@ test("SRP search bar docks into navbar on scroll down, restores on scroll up, an
 
   await expect(dialog.locator(".rb-seat-legend-table")).toBeVisible();
   await dialog.getByRole("tab", { name: /Boarding point/i }).click();
-  await expect(dialog.locator(".rb-stop-timeline")).toBeVisible();
+  await expect(dialog.locator(".rb-stop-timeline").first()).toBeVisible();
 
-  // Select available seat A1, continue to Step 2, then click Step 1 in stepper to go back
+  // Select available seat A1, open price breakup, continue to Step 2, then click Step 1 in stepper to go back
   await dialog.getByRole("button", { name: /A1.*Available/ }).click();
-  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await dialog.getByRole("button", { name: /Price breakup/i }).click();
+  await expect(
+    dialog.getByRole("dialog", { name: "Price breakup" }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Close price breakup" }).click();
+
+  await dialog
+    .getByRole("button", {
+      name: "Select boarding & dropping points",
+      exact: true,
+    })
+    .click();
   await expect(
     dialog.getByRole("heading", { name: "Choose your stops" }),
   ).toBeVisible();

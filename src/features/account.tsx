@@ -33,12 +33,13 @@ import {
   walletSummary,
   walletTopupIntent,
 } from "@/src/api/contracts";
-import { Problem, Skeleton } from "@/src/components/state";
+import { AccountSkeleton, Problem, Skeleton } from "@/src/components/state";
 import { usePreferences, useText, useToast } from "@/src/components/providers";
 import { isSignedOut, SignIn, signOutUser, useProfile } from "./auth";
 import {
   clearPendingPayment,
   openCashfreeCheckout,
+  preloadCashfreeSdk,
   readPendingPayment,
   verifyWalletTopupWithRetry,
   type PendingPaymentContext,
@@ -740,6 +741,7 @@ function WalletSection() {
 
   async function addMoney(e: FormEvent) {
     e.preventDefault();
+    preloadCashfreeSdk();
     const num = Number(amount);
     if (!Number.isFinite(num) || num < 10 || num > 50000) {
       showToast(
@@ -1173,7 +1175,7 @@ export function Account() {
 
   if (profileQuery.isPending) {
     return (
-      <Skeleton label={t("Loading account", "खाता लोड हो रहा है")} rows={3} />
+      <AccountSkeleton label={t("Loading account", "खाता लोड हो रहा है")} />
     );
   }
   if (profileQuery.isError) {

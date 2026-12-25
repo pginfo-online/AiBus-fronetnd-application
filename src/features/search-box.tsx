@@ -43,6 +43,63 @@ type Draft = {
 };
 
 const RECENT_CITIES_KEY = "aibus-recent-cities";
+const RECENT_ROUTES_KEY = "aibus-recent-routes";
+
+type RecentRoute = {
+  fromCityId: number;
+  toCityId: number;
+  from: string;
+  to: string;
+};
+
+function readRecentRoutes(): RecentRoute[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_ROUTES_KEY);
+    if (!raw) return [];
+    const parsed = z
+      .array(
+        z.object({
+          fromCityId: z.number().int().positive(),
+          toCityId: z.number().int().positive(),
+          from: z.string().min(1),
+          to: z.string().min(1),
+        }),
+      )
+      .safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data.slice(0, 3) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentRoute(route: RecentRoute) {
+  if (typeof window === "undefined") return;
+  try {
+    const prev = readRecentRoutes().filter(
+      (r) =>
+        !(r.fromCityId === route.fromCityId && r.toCityId === route.toCityId),
+    );
+    window.localStorage.setItem(
+      RECENT_ROUTES_KEY,
+      JSON.stringify([route, ...prev].slice(0, 3)),
+    );
+  } catch {}
+}
+
+function HighlightMatch({ text, query }: { text: string; query: string }) {
+  const q = query.trim();
+  if (!q) return <>{text}</>;
+  const idx = text.toLowerCase().indexOf(q.toLowerCase());
+  if (idx === -1) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="rb-sugg-mark">{text.slice(idx, idx + q.length)}</mark>
+      {text.slice(idx + q.length)}
+    </>
+  );
+}
 
 function readRecentCities(): City[] {
   if (typeof window === "undefined") return [];
@@ -108,6 +165,7 @@ function CityField({
   anyFocused,
   onFocusChange,
   onPick,
+  onPickRoute,
 }: {
   label: string;
   value: string;
@@ -118,6 +176,7 @@ function CityField({
   anyFocused?: boolean;
   onFocusChange?: (focused: boolean) => void;
   onPick: (city: City | null, typed: string, pickedFromList?: boolean) => void;
+  onPickRoute?: (route: RecentRoute) => void;
 }) {
   const t = useText();
   const listId = useId();
@@ -125,6 +184,7 @@ function CityField({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [recent, setRecent] = useState<City[]>([]);
+  const [recentRoutes, setRecentRoutes] = useState<RecentRoute[]>([]);
   const root = useRef<HTMLDivElement>(null);
   const query = useCities(value, open);
   const show = open;
@@ -168,6 +228,7 @@ function CityField({
   function openMenu() {
     setActive(0);
     setRecent(readRecentCities());
+    setRecentRoutes(readRecentRoutes());
     setOpen(true);
     onFocusChange?.(true);
   }
@@ -292,6 +353,45 @@ function CityField({
           className="suggestions rb-city-popover"
           aria-label={label}
         >
+          {open &&
+            value.trim().length === 0 &&
+            recentRoutes.length > 0 &&
+            onPickRoute && (
+              <>
+                <li className="rb-suggestion-heading" role="presentation">
+                  {t("Recent routes", "हाल के रूट")}
+                </li>
+                {recentRoutes.map((rt) => (
+                  <li
+                    key={`rt-${rt.fromCityId}-${rt.toCityId}`}
+                    role="presentation"
+                    className="suggestion rb-route-sugg"
+                  >
+                    <button
+                      type="button"
+                      className="rb-route-sugg-btn"
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                        onPickRoute(rt);
+                        setOpen(false);
+                        onFocusChange?.(false);
+                      }}
+                    >
+                      <span className="rb-sugg-icon" aria-hidden>
+                        <Clock size={15} />
+                      </span>
+                      <div className="suggestion-copy">
+                        <strong>
+                          {rt.from} → {rt.to}
+                        </strong>
+                        <small>{t("Quick fill route", "तुरंत रूट भरें")}</small>
+                      </div>
+                      <span className="rb-route-tag">{t("Route", "रूट")}</span>
+                    </button>
+                  </li>
+                ))}
+              </>
+            )}
           {showRecent && (
             <>
               <li className="rb-suggestion-heading" role="presentation">
@@ -374,7 +474,9 @@ function CityField({
                   <Building2 size={16} />
                 </span>
                 <div className="suggestion-copy">
-                  <strong>{item.name}</strong>
+                  <strong>
+                    <HighlightMatch text={item.name} query={value} />
+                  </strong>
                   {item.State && <small>{item.State}</small>}
                 </div>
               </li>
@@ -598,6 +700,12 @@ export function SearchBox({
     setErrors({});
     setCalendarOpen(false);
     const valid = checked.data;
+    saveRecentRoute({
+      fromCityId: valid.fromCityId,
+      toCityId: valid.toCityId,
+      from: valid.from,
+      to: valid.to,
+    });
     router.push(
       "/search?" +
         new URLSearchParams({
@@ -647,201 +755,224 @@ export function SearchBox({
       : "rb-search-card";
 
   return (
-    <form className={formClass} onSubmit={submit} noValidate>
-      {headerSlot && !compact && (
-        <div className="ab-search-header">{headerSlot}</div>
+    <>
+      {compact && !docked && activeField !== null && (
+        <div
+          className="rb-search-backdrop"
+          aria-hidden
+          onMouseDown={() => {
+            setCalendarOpen(false);
+            setActiveField(null);
+          }}
+        />
       )}
-      <div className="rb-search-row">
-        <div className="rb-route-group">
-          <CityField
-            label={t("From", "कहाँ से")}
-            icon="from"
-            value={draft.from}
-            cityId={draft.fromCityId}
-            error={errors.from}
-            anyFocused={activeField !== null && activeField !== "from"}
-            onFocusChange={(f) => setActiveField(f ? "from" : null)}
-            onPick={(selected, typed, pickedFromList) => {
-              setDraft((prev) => ({
-                ...prev,
-                from: typed,
-                fromCityId: selected?.providerCityId,
-              }));
-              if (selected) {
-                setErrors((e) => ({ ...e, from: undefined }));
-                if (pickedFromList && !draft.toCityId) {
-                  requestAnimationFrame(() => toInputRef.current?.focus());
-                }
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="rb-swap-btn"
-            onClick={swap}
-            aria-label={t("Swap cities", "शहर बदलें")}
-          >
-            <ArrowLeftRight size={16} aria-hidden />
-          </button>
-          <CityField
-            label={t("To", "कहाँ तक")}
-            icon="to"
-            value={draft.to}
-            cityId={draft.toCityId}
-            error={errors.to}
-            inputRef={toInputRef}
-            anyFocused={activeField !== null && activeField !== "to"}
-            onFocusChange={(f) => setActiveField(f ? "to" : null)}
-            onPick={(selected, typed) => {
-              setDraft((prev) => ({
-                ...prev,
-                to: typed,
-                toCityId: selected?.providerCityId,
-              }));
-              if (selected) setErrors((e) => ({ ...e, to: undefined }));
-            }}
-          />
-        </div>
-
-        <div ref={dateWrapRef} className="rb-date-group">
-          <div
-            className={[
-              "rb-input-box rb-date-box",
-              errors.journeyDate ? "invalid" : "",
-              calendarOpen
-                ? "focused"
-                : activeField !== null && activeField !== "date"
-                  ? "dimmed"
-                  : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-          >
-            <button
-              type="button"
-              className="rb-date-trigger"
-              aria-expanded={calendarOpen}
-              aria-haspopup="dialog"
-              onClick={() => {
-                const next = !calendarOpen;
-                setCalendarOpen(next);
-                setActiveField(next ? "date" : null);
-              }}
-            >
-              <span className="rb-field-icon" aria-hidden>
-                <Calendar size={19} />
-              </span>
-              <span className="rb-field-inner">
-                <span className="rb-field-label">
-                  {t("Date of Journey", "यात्रा की तिथि")}
-                </span>
-                <span className="rb-date-display">
-                  <strong>{formattedDate}</strong>{" "}
-                  <small className="muted">{relativeTag}</small>
-                </span>
-              </span>
-            </button>
-            <div className="rb-date-pills">
-              <button
-                type="button"
-                className={
-                  draft.journeyDate === today
-                    ? "rb-date-pill active"
-                    : "rb-date-pill"
-                }
-                onClick={() => {
-                  setDraft((prev) => ({ ...prev, journeyDate: today }));
-                  setErrors((err) => ({ ...err, journeyDate: undefined }));
-                  setCalendarOpen(false);
-                }}
-              >
-                {t("Today", "आज")}
-              </button>
-              <button
-                type="button"
-                className={
-                  draft.journeyDate === tomorrow
-                    ? "rb-date-pill active"
-                    : "rb-date-pill"
-                }
-                onClick={() => {
-                  setDraft((prev) => ({ ...prev, journeyDate: tomorrow }));
-                  setErrors((err) => ({ ...err, journeyDate: undefined }));
-                  setCalendarOpen(false);
-                }}
-              >
-                {t("Tomorrow", "कल")}
-              </button>
-            </div>
-          </div>
-          {calendarOpen && (
-            <CalendarPopover
-              value={draft.journeyDate}
-              minDate={today}
-              onSelect={(date) => {
-                setDraft((prev) => ({ ...prev, journeyDate: date }));
-                setErrors((err) => ({ ...err, journeyDate: undefined }));
-                setCalendarOpen(false);
+      <form className={formClass} onSubmit={submit} noValidate>
+        {headerSlot && !compact && (
+          <div className="ab-search-header">{headerSlot}</div>
+        )}
+        <div className="rb-search-row">
+          <div className="rb-route-group">
+            <CityField
+              label={t("From", "कहाँ से")}
+              icon="from"
+              value={draft.from}
+              cityId={draft.fromCityId}
+              error={errors.from}
+              anyFocused={activeField !== null && activeField !== "from"}
+              onFocusChange={(f) => setActiveField(f ? "from" : null)}
+              onPickRoute={(rt) => {
+                setDraft((prev) => ({
+                  ...prev,
+                  fromCityId: rt.fromCityId,
+                  toCityId: rt.toCityId,
+                  from: rt.from,
+                  to: rt.to,
+                }));
+                setErrors((e) => ({ ...e, from: undefined, to: undefined }));
                 setActiveField(null);
               }}
-              onClose={() => {
-                setCalendarOpen(false);
-                setActiveField(null);
+              onPick={(selected, typed, pickedFromList) => {
+                setDraft((prev) => ({
+                  ...prev,
+                  from: typed,
+                  fromCityId: selected?.providerCityId,
+                }));
+                if (selected) {
+                  setErrors((e) => ({ ...e, from: undefined }));
+                  if (pickedFromList && !draft.toCityId) {
+                    requestAnimationFrame(() => toInputRef.current?.focus());
+                  }
+                }
               }}
             />
+            <button
+              type="button"
+              className="rb-swap-btn"
+              onClick={swap}
+              aria-label={t("Swap cities", "शहर बदलें")}
+            >
+              <ArrowLeftRight size={16} aria-hidden />
+            </button>
+            <CityField
+              label={t("To", "कहाँ तक")}
+              icon="to"
+              value={draft.to}
+              cityId={draft.toCityId}
+              error={errors.to}
+              inputRef={toInputRef}
+              anyFocused={activeField !== null && activeField !== "to"}
+              onFocusChange={(f) => setActiveField(f ? "to" : null)}
+              onPick={(selected, typed) => {
+                setDraft((prev) => ({
+                  ...prev,
+                  to: typed,
+                  toCityId: selected?.providerCityId,
+                }));
+                if (selected) setErrors((e) => ({ ...e, to: undefined }));
+              }}
+            />
+          </div>
+
+          <div ref={dateWrapRef} className="rb-date-group">
+            <div
+              className={[
+                "rb-input-box rb-date-box",
+                errors.journeyDate ? "invalid" : "",
+                calendarOpen
+                  ? "focused"
+                  : activeField !== null && activeField !== "date"
+                    ? "dimmed"
+                    : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              <button
+                type="button"
+                className="rb-date-trigger"
+                aria-expanded={calendarOpen}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  const next = !calendarOpen;
+                  setCalendarOpen(next);
+                  setActiveField(next ? "date" : null);
+                }}
+              >
+                <span className="rb-field-icon" aria-hidden>
+                  <Calendar size={19} />
+                </span>
+                <span className="rb-field-inner">
+                  <span className="rb-field-label">
+                    {t("Date of Journey", "यात्रा की तिथि")}
+                  </span>
+                  <span className="rb-date-display">
+                    <strong>{formattedDate}</strong>{" "}
+                    <small className="muted">{relativeTag}</small>
+                  </span>
+                </span>
+              </button>
+              <div className="rb-date-pills">
+                <button
+                  type="button"
+                  className={
+                    draft.journeyDate === today
+                      ? "rb-date-pill active"
+                      : "rb-date-pill"
+                  }
+                  onClick={() => {
+                    setDraft((prev) => ({ ...prev, journeyDate: today }));
+                    setErrors((err) => ({ ...err, journeyDate: undefined }));
+                    setCalendarOpen(false);
+                  }}
+                >
+                  {t("Today", "आज")}
+                </button>
+                <button
+                  type="button"
+                  className={
+                    draft.journeyDate === tomorrow
+                      ? "rb-date-pill active"
+                      : "rb-date-pill"
+                  }
+                  onClick={() => {
+                    setDraft((prev) => ({ ...prev, journeyDate: tomorrow }));
+                    setErrors((err) => ({ ...err, journeyDate: undefined }));
+                    setCalendarOpen(false);
+                  }}
+                >
+                  {t("Tomorrow", "कल")}
+                </button>
+              </div>
+            </div>
+            {calendarOpen && (
+              <CalendarPopover
+                value={draft.journeyDate}
+                minDate={today}
+                onSelect={(date) => {
+                  setDraft((prev) => ({ ...prev, journeyDate: date }));
+                  setErrors((err) => ({ ...err, journeyDate: undefined }));
+                  setCalendarOpen(false);
+                  setActiveField(null);
+                }}
+                onClose={() => {
+                  setCalendarOpen(false);
+                  setActiveField(null);
+                }}
+              />
+            )}
+            {errors.journeyDate && (
+              <small role="alert" className="field-error">
+                {errors.journeyDate}
+              </small>
+            )}
+          </div>
+
+          {!compact && (
+            <label className="rb-women-card">
+              <div className="rb-women-copy">
+                <span className="rb-women-icon" aria-hidden>
+                  <Shield size={16} />
+                </span>
+                <div>
+                  <strong>{t("Booking for women", "महिलाओं के लिए बुकिंग")}</strong>
+                  <small>
+                    {t("Show women-friendly seats", "महिला-अनुकूल सीटें दिखाएँ")}
+                  </small>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={womenOnly}
+                onChange={(e) => setWomenOnly(e.target.checked)}
+                aria-label={t("Booking for women", "महिलाओं के लिए बुकिंग")}
+              />
+            </label>
           )}
-          {errors.journeyDate && (
-            <small role="alert" className="field-error">
-              {errors.journeyDate}
-            </small>
+
+          {compact && (
+            <button
+              type="submit"
+              className="button primary rb-search-icon-btn"
+              aria-label={t("Search buses", "बस खोजें")}
+            >
+              <Search size={18} aria-hidden />
+            </button>
           )}
         </div>
 
         {!compact && (
-          <label className="rb-women-card">
-            <div className="rb-women-copy">
-              <span className="rb-women-icon" aria-hidden>
-                <Shield size={16} />
-              </span>
-              <div>
-                <strong>{t("Booking for women", "महिलाओं के लिए बुकिंग")}</strong>
-                <small>
-                  {t("Show women-friendly seats", "महिला-अनुकूल सीटें दिखाएँ")}
-                </small>
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              role="switch"
-              checked={womenOnly}
-              onChange={(e) => setWomenOnly(e.target.checked)}
-              aria-label={t("Booking for women", "महिलाओं के लिए बुकिंग")}
-            />
-          </label>
+          <div className="rb-search-cta-float">
+            <button
+              type="submit"
+              className="button primary pill-btn rb-search-submit"
+            >
+              <Search size={18} aria-hidden />
+              <span>{t("Search buses", "बस खोजें")}</span>
+            </button>
+          </div>
         )}
-
-        {compact && (
-          <button
-            type="submit"
-            className="button primary rb-search-icon-btn"
-            aria-label={t("Search buses", "बस खोजें")}
-          >
-            <Search size={18} aria-hidden />
-          </button>
-        )}
-      </div>
-
-      {!compact && (
-        <div className="rb-search-cta-float">
-          <button
-            type="submit"
-            className="button primary pill-btn rb-search-submit"
-          >
-            <Search size={18} aria-hidden />
-            <span>{t("Search buses", "बस खोजें")}</span>
-          </button>
-        </div>
-      )}
-    </form>
+      </form>
+    </>
   );
 }

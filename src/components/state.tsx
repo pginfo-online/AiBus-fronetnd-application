@@ -65,3 +65,130 @@ export function Skeleton({
     </div>
   );
 }
+
+export function SearchResultsSkeleton({
+  label = "Searching buses",
+}: {
+  label?: string;
+}) {
+  return (
+    <div role="status" aria-label={label} className="ab-skel-grid stack">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: 4 }, (_, i) => (
+        <div key={i} className="ab-skel-card" aria-hidden>
+          <div className="ab-skel-row">
+            <div className="ab-skel-line w-40" />
+            <div className="ab-skel-pill" />
+          </div>
+          <div className="ab-skel-row">
+            <div className="ab-skel-line w-55" />
+            <div className="ab-skel-line w-20" />
+          </div>
+          <div className="ab-skel-row">
+            <div className="ab-skel-line w-30" />
+            <div className="ab-skel-btn" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SeatChartSkeleton({
+  label = "Loading seat chart",
+}: {
+  label?: string;
+}) {
+  return (
+    <div
+      role="status"
+      aria-label={label}
+      className="ab-skel-decks"
+      aria-busy="true"
+    >
+      <span className="sr-only">{label}</span>
+      {[0, 1].map((d) => (
+        <div key={d} className="ab-skel-deck" aria-hidden>
+          <div className="ab-skel-line w-40" />
+          <div className="ab-skel-seats">
+            {Array.from({ length: 12 }, (_, idx) => (
+              <div key={idx} className="ab-skel-seat" />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function BookingsListSkeleton({
+  label = "Loading bookings",
+}: {
+  label?: string;
+}) {
+  return (
+    <div role="status" aria-label={label} className="stack">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: 3 }, (_, i) => (
+        <div key={i} className="ab-skel-card" aria-hidden>
+          <div className="ab-skel-row">
+            <div className="ab-skel-line w-45" />
+            <div className="ab-skel-pill" />
+          </div>
+          <div className="ab-skel-line w-60" />
+          <div className="ab-skel-row">
+            <div className="ab-skel-line w-35" />
+            <div className="ab-skel-line w-20" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function BookingDetailSkeleton({
+  label = "Loading booking details",
+}: {
+  label?: string;
+}) {
+  return (
+    <div role="status" aria-label={label} className="stack">
+      <span className="sr-only">{label}</span>
+      <div className="ab-skel-card ab-skel-hero" aria-hidden>
+        <div className="ab-skel-line w-35" />
+        <div className="ab-skel-line w-65" />
+        <div className="ab-skel-line w-45" />
+      </div>
+      <div className="ab-skel-card" aria-hidden>
+        <div className="ab-skel-row">
+          <div className="ab-skel-line w-40" />
+          <div className="ab-skel-line w-25" />
+        </div>
+        <div className="ab-skel-line w-55" />
+      </div>
+    </div>
+  );
+}
+
+export function AccountSkeleton({
+  label = "Loading account",
+}: {
+  label?: string;
+}) {
+  return (
+    <div role="status" aria-label={label} className="stack">
+      <span className="sr-only">{label}</span>
+      <div className="ab-skel-card" aria-hidden>
+        <div className="ab-skel-row">
+          <div className="ab-skel-line w-35" />
+          <div className="ab-skel-pill" />
+        </div>
+        <div className="ab-skel-line w-50" />
+      </div>
+      <div className="ab-skel-card" aria-hidden>
+        <div className="ab-skel-line w-30" />
+        <div className="ab-skel-line w-60" />
+      </div>
+    </div>
+  );
+}

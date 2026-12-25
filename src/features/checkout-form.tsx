@@ -1,15 +1,19 @@
 "use client";
-import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
   BadgePercent,
+  Check,
   CheckCircle2,
+  Plus,
   ShieldCheck,
   Sparkles,
   Ticket,
+  UserCheck,
+  Users,
   Wallet,
   X,
 } from "lucide-react";
@@ -18,8 +22,8 @@ import {
   couponValidation,
   offer,
   passenger,
+  profile,
   type Bus,
-  type profile,
   type Seat,
 } from "@/src/api/contracts";
 import { Problem } from "@/src/components/state";
@@ -105,6 +109,65 @@ const genderLabels: Record<(typeof passengerGenders)[number], string> = {
   F: "Female",
 };
 
+const CONTACT_CACHE_PREFIX = "aibus:contact:";
+const CONTACT_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+type CachedContact = {
+  name?: string;
+  email?: string;
+  phone?: string;
+  state?: string;
+  updatedAt: number;
+};
+
+function isValidRealName(value: string | null | undefined): value is string {
+  if (!value) return false;
+  const trimmed = value.trim();
+  if (trimmed.length < 2) return false;
+  // OTP signups seed placeholder names like "Traveler 3210" which fail digit validation
+  if (/^Traveler(?:\s+\d+)?$/i.test(trimmed)) return false;
+  return !/\d/.test(trimmed);
+}
+
+function readCachedContact(userId: string): CachedContact | null {
+  if (typeof window === "undefined") return null;
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      const raw = store.getItem(CONTACT_CACHE_PREFIX + userId);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as CachedContact;
+      if (
+        typeof parsed?.updatedAt === "number" &&
+        Date.now() - parsed.updatedAt < CONTACT_CACHE_TTL_MS
+      ) {
+        return parsed;
+      }
+      store.removeItem(CONTACT_CACHE_PREFIX + userId);
+    } catch {}
+  }
+  return null;
+}
+
+function writeCachedContact(
+  userId: string,
+  data: { name: string; email: string; phone: string; state?: string },
+) {
+  if (typeof window === "undefined") return;
+  const payload = JSON.stringify({
+    name: data.name.trim(),
+    email: data.email.trim(),
+    phone: normalizePhone(data.phone),
+    state: data.state || "",
+    updatedAt: Date.now(),
+  });
+  try {
+    window.sessionStorage.setItem(CONTACT_CACHE_PREFIX + userId, payload);
+  } catch {}
+  try {
+    window.localStorage.setItem(CONTACT_CACHE_PREFIX + userId, payload);
+  } catch {}
+}
+
 function ageOf(dob: string | null | undefined, age: number | null | undefined) {
   if (!dob) return age ?? NaN;
   const today = daysAhead(0);
@@ -147,6 +210,7 @@ export function CheckoutForm({
   }) => void;
 }) {
   const t = useText();
+  const client = useQueryClient();
   const saved = usePassengers();
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<{
@@ -156,6 +220,20 @@ export function CheckoutForm({
   } | null>(null);
   const [couponBusy, setCouponBusy] = useState(false);
   const [couponError, setCouponError] = useState<string | null>(null);
+  const [rememberContact, setRememberContact] = useState(true);
+  const [saveNewPassengers, setSaveNewPassengers] = useState(true);
+  const [addTravellerOpen, setAddTravellerOpen] = useState(false);
+  const [newTravellerName, setNewTravellerName] = useState("");
+  const [newTravellerAge, setNewTravellerAge] = useState("");
+  const [newTravellerGender, setNewTravellerGender] = useState<"M" | "F">("M");
+  const [addTravellerBusy, setAddTravellerBusy] = useState(false);
+  const [addTravellerError, setAddTravellerError] = useState<string | null>(
+    null,
+  );
+  const [assignedSavedIds, setAssignedSavedIds] = useState<
+    Record<number, string>
+  >({});
+  const contactCardRef = useRef<HTMLFieldSetElement>(null);
 
   const offersQuery = useQuery({
     queryKey: ["offers", "checkout", 6],
@@ -186,6 +264,32 @@ export function CheckoutForm({
     });
   });
 
+  const profileNameRaw = [account.firstName, account.lastName]
+    .filter(Boolean)
+    .join(" ");
+  const profileName = isValidRealName(profileNameRaw) ? profileNameRaw : "";
+  const profileEmail =
+    account.contactEmail ||
+    (account.email && !account.email.endsWith("@mobile.aibus.app")
+      ? account.email
+      : "");
+  const profilePhone = normalizePhone(
+    account.personalPhone ?? account.phone ?? "",
+  );
+  const profileState = account.state ?? "";
+  const cachedContact = useMemo(
+    () => readCachedContact(account.id),
+    [account.id],
+  );
+  const defaultName =
+    profileName ||
+    (isValidRealName(cachedContact?.name) ? cachedContact!.name : "") ||
+    "";
+  const defaultEmail = profileEmail || cachedContact?.email || "";
+  const defaultPhone = profilePhone || cachedContact?.phone || "";
+  const defaultState = profileState || cachedContact?.state || "";
+  const hasSavedContact = Boolean(defaultName || defaultEmail || defaultPhone);
+
   const {
     control,
     register,
@@ -195,14 +299,10 @@ export function CheckoutForm({
   } = useForm<ContactData>({
     resolver: zodResolver(schema),
     defaultValues: {
-      name: [account.firstName, account.lastName].filter(Boolean).join(" "),
-      email:
-        account.contactEmail ||
-        (account.email && !account.email.endsWith("@mobile.aibus.app")
-          ? account.email
-          : ""),
-      phone: normalizePhone(account.phone ?? account.personalPhone ?? ""),
-      state: account.state ?? "",
+      name: defaultName,
+      email: defaultEmail,
+      phone: defaultPhone,
+      state: defaultState,
       couponCode: "",
       useWallet: false,
       hasGst: false,
@@ -301,11 +401,207 @@ export function CheckoutForm({
   }
 
   const availableOffers = offersQuery.data ?? [];
+  const selectedSavedCount = Object.keys(assignedSavedIds).length;
+
+  function assignSavedPassengerToSeat(
+    person: z.infer<typeof passenger>,
+    seatIndex: number,
+  ) {
+    setValue(
+      `passengers.${seatIndex}`,
+      {
+        name: person.name,
+        gender:
+          person.gender === "M" || person.gender === "F"
+            ? person.gender
+            : ("" as unknown as "M" | "F"),
+        age: ageOf(person.dateOfBirth, person.age),
+      },
+      { shouldValidate: true, shouldDirty: true },
+    );
+    setAssignedSavedIds((prev) => ({ ...prev, [seatIndex]: person.id }));
+  }
+
+  function toggleCoTraveller(person: z.infer<typeof passenger>) {
+    const existingSeatIdx = Object.entries(assignedSavedIds).find(
+      ([, id]) => id === person.id,
+    )?.[0];
+
+    if (existingSeatIdx !== undefined) {
+      const idx = Number(existingSeatIdx);
+      const seat = seats[idx];
+      setValue(
+        `passengers.${idx}`,
+        {
+          name: "",
+          age: undefined as unknown as number,
+          gender:
+            seat?.seat_status === 3
+              ? "F"
+              : seat?.seat_status === 2
+                ? "M"
+                : ("" as unknown as "M" | "F"),
+        },
+        { shouldDirty: true },
+      );
+      setAssignedSavedIds((prev) => {
+        const next = { ...prev };
+        delete next[idx];
+        return next;
+      });
+      return;
+    }
+
+    const compatibleEmptyIdx = seats.findIndex((seat, idx) => {
+      if (assignedSavedIds[idx]) return false;
+      const typedName = (watchedPassengers?.[idx]?.name ?? "").trim();
+      if (typedName.length > 0) return false;
+      if (seat.seat_status === 3 && person.gender !== "F") return false;
+      if (seat.seat_status === 2 && person.gender !== "M") return false;
+      return true;
+    });
+
+    const fallbackIdx =
+      compatibleEmptyIdx !== -1
+        ? compatibleEmptyIdx
+        : seats.findIndex((seat, idx) => {
+            if (assignedSavedIds[idx]) return false;
+            if (seat.seat_status === 3 && person.gender !== "F") return false;
+            if (seat.seat_status === 2 && person.gender !== "M") return false;
+            return true;
+          });
+
+    if (fallbackIdx !== -1) {
+      assignSavedPassengerToSeat(person, fallbackIdx);
+    }
+  }
+
+  async function handleQuickAddTraveller() {
+    const cleanName = newTravellerName.trim();
+    const numericAge = Number(newTravellerAge);
+    if (cleanName.length < 2 || /\d/.test(cleanName)) {
+      setAddTravellerError(
+        t("Enter a valid full name without numbers.", "मान्य पूरा नाम दर्ज करें।"),
+      );
+      return;
+    }
+    if (!Number.isInteger(numericAge) || numericAge < 1 || numericAge > 120) {
+      setAddTravellerError(
+        t("Enter an age between 1 and 120.", "1 से 120 के बीच उम्र दर्ज करें।"),
+      );
+      return;
+    }
+    setAddTravellerBusy(true);
+    setAddTravellerError(null);
+    try {
+      const created = await api("users/passengers", passenger, {
+        method: "POST",
+        session: true,
+        body: {
+          name: cleanName,
+          age: numericAge,
+          gender: newTravellerGender,
+        },
+      });
+      await client.invalidateQueries({ queryKey: ["session", "passengers"] });
+      setNewTravellerName("");
+      setNewTravellerAge("");
+      setAddTravellerOpen(false);
+      toggleCoTraveller(created);
+    } catch (err) {
+      setAddTravellerError(
+        err instanceof ApiError
+          ? err.message
+          : t("Could not save passenger right now.", "यात्री सहेजा नहीं जा सका।"),
+      );
+    } finally {
+      setAddTravellerBusy(false);
+    }
+  }
+
+  async function handleCheckoutSubmit(values: ContactData) {
+    if (rememberContact) {
+      writeCachedContact(account.id, {
+        name: values.name,
+        email: values.email,
+        phone: values.phone,
+        state: values.state,
+      });
+
+      const cleanName = values.name.trim();
+      const parts = cleanName.split(/\s+/);
+      const nextFirst = parts[0] || "";
+      const nextLast = parts.slice(1).join(" ");
+      const nextEmail = values.email.trim().toLowerCase();
+      const nextPhone = normalizePhone(values.phone);
+      const nextState = values.state || "";
+
+      const needsProfileSync =
+        !isValidRealName(profileNameRaw) ||
+        cleanName !== profileName ||
+        nextEmail !== profileEmail.toLowerCase() ||
+        nextPhone !== profilePhone ||
+        (nextState && nextState !== profileState);
+
+      if (needsProfileSync && nextFirst) {
+        const body: Record<string, unknown> = {
+          firstName: nextFirst,
+          ...(nextLast ? { lastName: nextLast } : {}),
+          contactEmail: nextEmail,
+          personalPhone: nextPhone,
+        };
+        if (
+          nextState &&
+          (INDIAN_STATES as readonly string[]).includes(nextState)
+        ) {
+          body.state = nextState;
+        }
+        void api("users/profile", profile, {
+          method: "PATCH",
+          session: true,
+          body,
+        })
+          .then(() => {
+            void client.invalidateQueries({ queryKey: ["session", "profile"] });
+          })
+          .catch(() => {});
+      }
+    }
+
+    if (saveNewPassengers) {
+      const existing = saved.data ?? [];
+      for (const pax of values.passengers) {
+        const cleanName = pax.name.trim();
+        const duplicate = existing.some(
+          (row) => row.name.trim().toLowerCase() === cleanName.toLowerCase(),
+        );
+        if (!duplicate && cleanName.length >= 2 && Number.isInteger(pax.age)) {
+          void api("users/passengers", passenger, {
+            method: "POST",
+            session: true,
+            body: {
+              name: cleanName,
+              age: pax.age,
+              gender: pax.gender,
+            },
+          })
+            .then(() => {
+              void client.invalidateQueries({
+                queryKey: ["session", "passengers"],
+              });
+            })
+            .catch(() => {});
+        }
+      }
+    }
+
+    await submit(values, afterCoupon);
+  }
 
   return (
     <form
       id="checkout-form"
-      onSubmit={handleSubmit((values) => submit(values, afterCoupon))}
+      onSubmit={handleSubmit(handleCheckoutSubmit)}
       className="stack checkout-form"
       noValidate
     >
@@ -325,14 +621,28 @@ export function CheckoutForm({
       </div>
 
       {/* Contact Details */}
-      <fieldset disabled={disabled} className="rb-form-card stack">
-        <legend>{t("Contact details", "संपर्क विवरण")}</legend>
-        <p className="muted rb-card-sub">
-          {t(
-            "Your e-ticket and live boarding updates will be sent here.",
-            "आपका टिकट और लाइव अपडेट यहाँ भेजे जाएंगे।",
+      <fieldset
+        ref={contactCardRef}
+        disabled={disabled}
+        className="rb-form-card stack"
+      >
+        <div className="rb-card-head-row">
+          <div>
+            <legend>{t("Contact details", "संपर्क विवरण")}</legend>
+            <p className="muted rb-card-sub">
+              {t(
+                "Your e-ticket and live boarding updates will be sent here.",
+                "आपका टिकट और लाइव अपडेट यहाँ भेजे जाएंगे।",
+              )}
+            </p>
+          </div>
+          {hasSavedContact && (
+            <span className="rb-saved-contact-pill">
+              <UserCheck size={13} aria-hidden />
+              {t("Saved contact applied", "सहेजा गया संपर्क लागू")}
+            </span>
           )}
-        </p>
+        </div>
         <div className="two-cols">
           <label>
             {t("Contact name", "संपर्क नाम")}
@@ -405,11 +715,176 @@ export function CheckoutForm({
             </select>
           </label>
         </div>
+        <label className="rb-gst-toggle">
+          <input
+            type="checkbox"
+            checked={rememberContact}
+            onChange={(e) => setRememberContact(e.target.checked)}
+            disabled={disabled}
+          />
+          <span>
+            {t(
+              "Securely save contact details to my profile for faster future checkouts",
+              "भविष्य की तेज़ बुकिंग के लिए संपर्क विवरण मेरी प्रोफ़ाइल में सुरक्षित सहेजें",
+            )}
+          </span>
+        </label>
       </fieldset>
 
       {saved.isError && (
         <Problem error={saved.error} retry={() => void saved.refetch()} />
       )}
+
+      {/* Co-Travellers Quick Selection Panel (ref-8 design) */}
+      <section className="rb-form-card stack rb-cotravellers-card">
+        <div className="rb-card-head-row">
+          <div>
+            <strong className="rb-cotravellers-title">
+              <Users size={16} aria-hidden />
+              {t("Co-Travellers", "सह-यात्री")}
+            </strong>
+            <small className="muted">
+              {selectedSavedCount}/{seats.length}{" "}
+              {seats.length === 1
+                ? t("passenger selected", "यात्री चयनित")
+                : t("passengers selected", "यात्री चयनित")}
+            </small>
+          </div>
+          <button
+            type="button"
+            className="button secondary pill-btn rb-add-pax-btn"
+            disabled={disabled}
+            onClick={() => {
+              setAddTravellerError(null);
+              setAddTravellerOpen((v) => !v);
+            }}
+          >
+            <Plus size={14} aria-hidden />
+            <span>{t("Add Passenger", "यात्री जोड़ें")}</span>
+          </button>
+        </div>
+
+        {addTravellerOpen && (
+          <div className="rb-quick-add-pax">
+            <div className="three-cols">
+              <label>
+                {t("Full name", "पूरा नाम")}
+                <input
+                  value={newTravellerName}
+                  onChange={(e) => setNewTravellerName(e.target.value)}
+                  placeholder="e.g. Priya Verma"
+                  disabled={addTravellerBusy}
+                />
+              </label>
+              <label>
+                {t("Age", "उम्र")}
+                <input
+                  type="number"
+                  min={1}
+                  max={120}
+                  value={newTravellerAge}
+                  onChange={(e) => setNewTravellerAge(e.target.value)}
+                  placeholder="28"
+                  disabled={addTravellerBusy}
+                />
+              </label>
+              <div className="ab-gender-field">
+                <span className="ab-field-title">{t("Gender", "लिंग")}</span>
+                <div className="ab-gender-pills">
+                  {passengerGenders.map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      className={
+                        newTravellerGender === g
+                          ? "ab-gender-pill active"
+                          : "ab-gender-pill"
+                      }
+                      onClick={() => setNewTravellerGender(g)}
+                      disabled={addTravellerBusy}
+                    >
+                      {genderLabels[g]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            {addTravellerError && (
+              <small className="field-error" role="alert">
+                {addTravellerError}
+              </small>
+            )}
+            <div className="rb-quick-add-actions">
+              <button
+                type="button"
+                className="button secondary pill-btn"
+                onClick={() => setAddTravellerOpen(false)}
+                disabled={addTravellerBusy}
+              >
+                {t("Cancel", "रद्द करें")}
+              </button>
+              <button
+                type="button"
+                className="button primary pill-btn"
+                onClick={() => void handleQuickAddTraveller()}
+                disabled={addTravellerBusy}
+              >
+                {addTravellerBusy
+                  ? t("Saving…", "सहेज रहे हैं…")
+                  : t("Save & Select", "सहेजें और चुनें")}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {saved.data?.length ? (
+          <div className="rb-cotravellers-list">
+            {saved.data.map((person) => {
+              const checked = Object.values(assignedSavedIds).includes(
+                person.id,
+              );
+              const paxAge = ageOf(person.dateOfBirth, person.age);
+              return (
+                <button
+                  key={person.id}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={checked}
+                  disabled={disabled}
+                  className={
+                    checked
+                      ? "rb-cotraveller-chip active"
+                      : "rb-cotraveller-chip"
+                  }
+                  onClick={() => toggleCoTraveller(person)}
+                >
+                  <span className="rb-cotraveller-check" aria-hidden>
+                    {checked && <Check size={12} />}
+                  </span>
+                  <span className="rb-cotraveller-meta">
+                    <strong>{person.name}</strong>
+                    <small>
+                      {person.gender === "F"
+                        ? t("Female", "महिला")
+                        : person.gender === "M"
+                          ? t("Male", "पुरुष")
+                          : t("Other", "अन्य")}
+                      {Number.isFinite(paxAge) ? `, ${paxAge} yrs` : ""}
+                    </small>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="muted rb-card-sub">
+            {t(
+              "Save frequent travellers once and select them with a single tap.",
+              "अक्सर यात्रा करने वाले यात्रियों को सहेजें और एक टैप में चुनें।",
+            )}
+          </p>
+        )}
+      </section>
 
       {/* Passenger Details */}
       {seats.map((seat, i) => {
@@ -451,24 +926,20 @@ export function CheckoutForm({
                   {t("Use a saved passenger", "सहेजे गए यात्री चुनें")}
                   <select
                     aria-label={"Saved passenger for " + seat.seat_no}
-                    value=""
+                    value={assignedSavedIds[i] ?? ""}
                     onChange={(event) => {
                       const person = saved.data.find(
                         (row) => row.id === event.target.value,
                       );
-                      if (!person) return;
-                      setValue(
-                        `passengers.${i}`,
-                        {
-                          name: person.name,
-                          gender:
-                            person.gender === "M" || person.gender === "F"
-                              ? person.gender
-                              : ("" as unknown as "M" | "F"),
-                          age: ageOf(person.dateOfBirth, person.age),
-                        },
-                        { shouldValidate: true, shouldDirty: true },
-                      );
+                      if (!person) {
+                        setAssignedSavedIds((prev) => {
+                          const next = { ...prev };
+                          delete next[i];
+                          return next;
+                        });
+                        return;
+                      }
+                      assignSavedPassengerToSeat(person, i);
                     }}
                   >
                     <option value="">
@@ -556,6 +1027,21 @@ export function CheckoutForm({
           </fieldset>
         );
       })}
+
+      <label className="rb-gst-toggle rb-save-pax-opt">
+        <input
+          type="checkbox"
+          checked={saveNewPassengers}
+          onChange={(e) => setSaveNewPassengers(e.target.checked)}
+          disabled={disabled}
+        />
+        <span>
+          {t(
+            "Save new passenger details to Co-Travellers for future bookings",
+            "भविष्य की बुकिंग के लिए नए यात्रियों का विवरण सहेजें",
+          )}
+        </span>
+      </label>
 
       {/* Coupon Code & Available Offers */}
       <div className="rb-form-card stack">

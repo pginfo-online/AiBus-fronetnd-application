@@ -5,12 +5,20 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Info,
   MapPin,
+  Navigation,
+  Receipt,
+  Route,
   Search,
   ShieldCheck,
   Sparkles,
+  Ticket,
   Wifi,
   X,
 } from "lucide-react";
@@ -24,7 +32,12 @@ import {
   type Seat,
 } from "@/src/api/contracts";
 import { useText } from "@/src/components/providers";
-import { Empty, Problem, Skeleton } from "@/src/components/state";
+import {
+  Empty,
+  Problem,
+  SeatChartSkeleton,
+  Skeleton,
+} from "@/src/components/state";
 import {
   available,
   dateLabel,
@@ -36,7 +49,13 @@ import {
   type Journey,
 } from "./journey";
 import { isSignedOut, SignIn, useProfile } from "./auth";
-import { clearPendingPayment, openCashfreeCheckout } from "./cashfree";
+import {
+  cleanupCashfreeOverlays,
+  clearPendingPayment,
+  openCashfreeCheckout,
+  preloadCashfreeSdk,
+  resolveHostedCheckoutUrl,
+} from "./cashfree";
 import { CheckoutForm, type ContactData } from "./checkout-form";
 import {
   createOrder,
@@ -62,8 +81,11 @@ export default function SeatDialog({
   const [stopFilter, setStopFilter] = useState("");
   const [seatMessage, setSeatMessage] = useState("");
   const [infoTab, setInfoTab] = useState<
-    "highlights" | "boarding" | "dropping" | "cancel" | "amenities"
+    "highlights" | "route" | "boarding" | "dropping" | "amenities" | "cancel"
   >("highlights");
+  const [showAllBoarding, setShowAllBoarding] = useState(false);
+  const [showAllDropping, setShowAllDropping] = useState(false);
+  const [priceBreakupOpen, setPriceBreakupOpen] = useState(false);
   const [pricing, setPricing] = useState<{
     totalFare: number;
     discount: number;
@@ -88,7 +110,33 @@ export default function SeatDialog({
   const [uncertain, setUncertain] = useState(false);
   const active = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const infoScrollRef = useRef<HTMLDivElement>(null);
+  const secRefs = useRef<
+    Partial<
+      Record<
+        | "highlights"
+        | "route"
+        | "boarding"
+        | "dropping"
+        | "amenities"
+        | "cancel",
+        HTMLElement | null
+      >
+    >
+  >({});
+  const scrollLockRef = useRef(false);
+  const scrollLockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const attemptKeys = useRef<{
+    signature: string;
+    holdKey: string;
+    sessionKey: string;
+  } | null>(null);
   const client = useQueryClient();
+
+  useEffect(() => {
+    preloadCashfreeSdk();
+    return () => cleanupCashfreeOverlays();
+  }, []);
   const router = useRouter();
   const tripQuery = journeyQuery(trip);
 
@@ -229,8 +277,61 @@ export default function SeatDialog({
   }
 
   function move(next: 0 | 1 | 2) {
+    setPriceBreakupOpen(false);
     setStep(next);
     requestAnimationFrame(() => heading.current?.focus());
+  }
+
+  function scrollToInfoSection(
+    tab:
+      "highlights" | "route" | "boarding" | "dropping" | "amenities" | "cancel",
+  ) {
+    setInfoTab(tab);
+    const target = secRefs.current[tab];
+    const container = infoScrollRef.current;
+    if (!target) return;
+
+    scrollLockRef.current = true;
+    if (scrollLockTimerRef.current) clearTimeout(scrollLockTimerRef.current);
+    scrollLockTimerRef.current = setTimeout(() => {
+      scrollLockRef.current = false;
+    }, 520);
+
+    if (container && container.scrollHeight > container.clientHeight + 16) {
+      container.scrollTo({
+        top: Math.max(0, target.offsetTop - 8),
+        behavior: "smooth",
+      });
+    } else {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  function handleInfoScroll() {
+    if (scrollLockRef.current) return;
+    const container = infoScrollRef.current;
+    if (!container) return;
+    const top = container.scrollTop + 36;
+    const orderTabs: Array<
+      "highlights" | "route" | "boarding" | "dropping" | "amenities" | "cancel"
+    > = ["highlights", "route", "boarding", "dropping", "amenities", "cancel"];
+
+    let current:
+      | "highlights"
+      | "route"
+      | "boarding"
+      | "dropping"
+      | "amenities"
+      | "cancel" = "highlights";
+    for (const key of orderTabs) {
+      const el = secRefs.current[key];
+      if (el && el.offsetTop <= top) {
+        current = key;
+      }
+    }
+    if (current !== infoTab) {
+      setInfoTab(current);
+    }
   }
 
   async function verifyOrder(
@@ -282,7 +383,10 @@ export default function SeatDialog({
     }
   }
 
-  async function launch(current: Order) {
+  async function launch(
+    current: Order,
+    redirectTarget: "_modal" | "_self" = "_modal",
+  ) {
     if (!current.paymentIntent) {
       void client.invalidateQueries({ queryKey: ["session"] });
       setPayment("check");
@@ -304,12 +408,16 @@ export default function SeatDialog({
     setPayment("gateway");
     try {
       await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        requestAnimationFrame(() => resolve()),
       );
-      const outcome = await openCashfreeCheckout(current.paymentIntent, {
-        kind: "booking",
-        bookingId: current.booking.id,
-      });
+      const outcome = await openCashfreeCheckout(
+        current.paymentIntent,
+        {
+          kind: "booking",
+          bookingId: current.booking.id,
+        },
+        { redirectTarget },
+      );
 
       if (outcome.outcome === "redirected") {
         await verifyOrder(current, false);
@@ -359,6 +467,30 @@ export default function SeatDialog({
     setPayment("starting");
     setError(undefined);
     try {
+      const signature = [
+        bus.RouteBusId,
+        trip.journeyDate,
+        pickup.PickupCode,
+        dropoff.DropoffCode,
+        selected
+          .map((s) => s.seat_no)
+          .sort()
+          .join(","),
+        expectedPayable,
+        data.useWallet ? 1 : 0,
+        data.couponCode?.trim().toUpperCase() || "",
+      ].join("|");
+      if (!attemptKeys.current || attemptKeys.current.signature !== signature) {
+        const uuid = () =>
+          typeof crypto !== "undefined" && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        attemptKeys.current = {
+          signature,
+          holdKey: uuid(),
+          sessionKey: uuid(),
+        };
+      }
       const current = await createOrder(
         trip,
         bus,
@@ -366,7 +498,11 @@ export default function SeatDialog({
         dropoff,
         selected,
         data,
-        { expectedPayable },
+        {
+          expectedPayable,
+          holdKey: attemptKeys.current.holdKey,
+          sessionKey: attemptKeys.current.sessionKey,
+        },
       );
       setOrder(current);
       await launch(current);
@@ -374,6 +510,8 @@ export default function SeatDialog({
       const unknown = err instanceof ApiError && err.uncertain;
       if (err instanceof ApiError && err.status === 401) {
         void session.refetch();
+      } else if (!(err instanceof ApiError && err.retryable)) {
+        attemptKeys.current = null;
       }
       setUncertain(unknown);
       setError(err);
@@ -405,7 +543,8 @@ export default function SeatDialog({
 
   return (
     <Dialog.Root
-      open={payment !== "gateway"}
+      open
+      modal={payment !== "gateway"}
       onOpenChange={(open) => {
         if (open || busy || payment === "gateway") return;
         if (
@@ -423,18 +562,19 @@ export default function SeatDialog({
         ) {
           return;
         }
+        cleanupCashfreeOverlays();
         onClose();
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="dialog-overlay" />
+        <Dialog.Overlay
+          className="dialog-overlay"
+          hidden={payment === "gateway"}
+        />
         <Dialog.Content
           className="seat-dialog"
-          onCloseAutoFocus={(event) => {
-            if (payment === "gateway") event.preventDefault();
-          }}
           onEscapeKeyDown={(event) => {
-            if (busy) event.preventDefault();
+            if (busy || payment === "gateway") event.preventDefault();
           }}
           onInteractOutside={(event) => event.preventDefault()}
         >
@@ -493,10 +633,22 @@ export default function SeatDialog({
                       className="rb-step-btn"
                       onClick={() => move(index as 0 | 1 | 2)}
                     >
+                      {completed && (
+                        <span className="rb-step-check" aria-hidden>
+                          <Check size={12} />
+                        </span>
+                      )}
                       <span>{label}</span>
                     </button>
                   ) : (
-                    <span className="rb-step-label">{label}</span>
+                    <span className="rb-step-label">
+                      {completed && (
+                        <span className="rb-step-check" aria-hidden>
+                          <Check size={12} />
+                        </span>
+                      )}
+                      <span>{label}</span>
+                    </span>
                   )}
                 </li>
               );
@@ -519,7 +671,7 @@ export default function SeatDialog({
                     </p>
                   </div>
                   {seatQuery.isPending && (
-                    <Skeleton label="Loading seat chart" />
+                    <SeatChartSkeleton label="Loading seat chart" />
                   )}
                   {seatQuery.isError && (
                     <Problem
@@ -567,16 +719,23 @@ export default function SeatDialog({
                   )}
                 </div>
 
-                {/* Right Column: Bus Details, Boarding/Dropping Timelines, Cancellation Policy, Amenities */}
+                {/* Right Column: Sticky Scrollspy Bus Details, Route, Boarding/Dropping Points, Amenities & Policy */}
                 <aside className="rb-seat-right">
                   <div className="rb-seat-info-card">
                     <div className="rb-seat-info-head">
                       <div>
-                        {bus.IsPremium && (
-                          <span className="rb-badge primo">
-                            <Sparkles size={11} aria-hidden /> Primo
-                          </span>
-                        )}
+                        <div className="rb-chip-wrap">
+                          {bus.IsPremium && (
+                            <span className="rb-badge primo">
+                              <Sparkles size={11} aria-hidden /> Primo
+                            </span>
+                          )}
+                          {bus.MTicket && (
+                            <span className="rb-badge muted-badge">
+                              <Ticket size={11} aria-hidden /> M-Ticket
+                            </span>
+                          )}
+                        </div>
                         <h3>{bus.CompanyName}</h3>
                         <p className="muted">
                           {departureTime(bus.DepartureTime)} –{" "}
@@ -596,9 +755,22 @@ export default function SeatDialog({
                             ? "rb-info-tab active"
                             : "rb-info-tab"
                         }
-                        onClick={() => setInfoTab("highlights")}
+                        onClick={() => scrollToInfoSection("highlights")}
                       >
-                        {t("Highlights", "मुख्य बातें")}
+                        {t("Why book?", "मुख्य बातें")}
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={infoTab === "route"}
+                        className={
+                          infoTab === "route"
+                            ? "rb-info-tab active"
+                            : "rb-info-tab"
+                        }
+                        onClick={() => scrollToInfoSection("route")}
+                      >
+                        {t("Bus route", "बस रूट")}
                       </button>
                       <button
                         type="button"
@@ -610,7 +782,7 @@ export default function SeatDialog({
                             ? "rb-info-tab active"
                             : "rb-info-tab"
                         }
-                        onClick={() => setInfoTab("boarding")}
+                        onClick={() => scrollToInfoSection("boarding")}
                       >
                         {t("Boarding", "बोर्डिंग")}
                       </button>
@@ -624,22 +796,9 @@ export default function SeatDialog({
                             ? "rb-info-tab active"
                             : "rb-info-tab"
                         }
-                        onClick={() => setInfoTab("dropping")}
+                        onClick={() => scrollToInfoSection("dropping")}
                       >
                         {t("Dropping", "ड्रॉपिंग")}
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={infoTab === "cancel"}
-                        className={
-                          infoTab === "cancel"
-                            ? "rb-info-tab active"
-                            : "rb-info-tab"
-                        }
-                        onClick={() => setInfoTab("cancel")}
-                      >
-                        {t("Cancellation", "रद्दीकरण")}
                       </button>
                       <button
                         type="button"
@@ -650,21 +809,111 @@ export default function SeatDialog({
                             ? "rb-info-tab active"
                             : "rb-info-tab"
                         }
-                        onClick={() => setInfoTab("amenities")}
+                        onClick={() => scrollToInfoSection("amenities")}
                       >
                         {t("Amenities", "सुविधाएँ")}
                       </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={infoTab === "cancel"}
+                        className={
+                          infoTab === "cancel"
+                            ? "rb-info-tab active"
+                            : "rb-info-tab"
+                        }
+                        onClick={() => scrollToInfoSection("cancel")}
+                      >
+                        {t("Cancellation", "रद्दीकरण")}
+                      </button>
                     </div>
 
-                    {infoTab === "highlights" && (
-                      <div className="rb-info-pane stack">
-                        <div className="rb-info-row">
-                          <Clock size={16} aria-hidden />
-                          <div>
+                    <div
+                      ref={infoScrollRef}
+                      onScroll={handleInfoScroll}
+                      className="rb-seat-info-scroll"
+                    >
+                      {/* Section 1: Highlights / Why book this bus? */}
+                      <section
+                        ref={(el) => {
+                          secRefs.current.highlights = el;
+                        }}
+                        className="rb-info-section"
+                      >
+                        <h4 className="rb-info-sec-title">
+                          {t("Why book this bus?", "यह बस क्यों चुनें?")}
+                        </h4>
+                        <div className="rb-why-grid">
+                          {bus.IsGPS && (
+                            <div className="rb-why-card">
+                              <Navigation size={16} aria-hidden />
+                              <div>
+                                <strong>
+                                  {t("Live tracking", "लाइव ट्रैकिंग")}
+                                </strong>
+                                <small>
+                                  {t("GPS enabled coach", "GPS बस लोकेशन")}
+                                </small>
+                              </div>
+                            </div>
+                          )}
+                          <div className="rb-why-card">
+                            <ShieldCheck size={16} aria-hidden />
+                            <div>
+                              <strong>
+                                {bus.NonRefundable
+                                  ? t("Verified fare", "सत्यापित किराया")
+                                  : t("Cancellable fare", "रद्दीकरण योग्य")}
+                              </strong>
+                              <small>
+                                {t("Instant PDF & SMS ticket", "तुरंत ई-टिकट")}
+                              </small>
+                            </div>
+                          </div>
+                          <div className="rb-why-card">
+                            <Sparkles size={16} aria-hidden />
+                            <div>
+                              <strong>
+                                {bus.IsAC
+                                  ? t("Air conditioned", "एसी कोच")
+                                  : t("Comfortable seating", "आरामदायक सीट")}
+                              </strong>
+                              <small>{bus.BusTypeName}</small>
+                            </div>
+                          </div>
+                          {bus.IsFlexi && (
+                            <div className="rb-why-card">
+                              <Clock size={16} aria-hidden />
+                              <div>
+                                <strong>
+                                  {t("Flexi ticket", "फ्लेक्सी टिकट")}
+                                </strong>
+                                <small>
+                                  {t("Schedule support", "आसान बदलाव")}
+                                </small>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </section>
+
+                      {/* Section 2: Bus Route + Surety / On-time Gauge */}
+                      <section
+                        ref={(el) => {
+                          secRefs.current.route = el;
+                        }}
+                        className="rb-info-section"
+                      >
+                        <h4 className="rb-info-sec-title">
+                          <Route size={15} aria-hidden />{" "}
+                          {t("Bus route", "बस रूट")}
+                        </h4>
+                        <div className="rb-route-card-inner">
+                          <div className="rb-route-stops-pill">
                             <strong>
-                              {departureTime(bus.DepartureTime)} →{" "}
-                              {departureTime(bus.ArrivalTime)}
+                              {trip.from} ({departureTime(bus.DepartureTime)})
                             </strong>
+                            <span className="rb-route-line" aria-hidden />
                             <small className="muted">
                               {formatDuration(
                                 bus.DepartureTime,
@@ -672,129 +921,230 @@ export default function SeatDialog({
                                 bus.Duration,
                               )}
                             </small>
-                          </div>
-                        </div>
-                        <div className="rb-info-row">
-                          <MapPin size={16} aria-hidden />
-                          <div>
+                            <span className="rb-route-line" aria-hidden />
                             <strong>
-                              {pick.length} {t("Boarding", "बोर्डिंग")} ·{" "}
-                              {drop.length} {t("Dropping", "ड्रॉपिंग")}
+                              {trip.to} ({departureTime(bus.ArrivalTime)})
                             </strong>
-                            <small className="muted">
-                              {pick[0]?.PickupName} → {drop[0]?.DropoffName}
-                            </small>
                           </div>
-                        </div>
-                        <div className="rb-info-row">
-                          <ShieldCheck size={16} aria-hidden />
-                          <div>
-                            <strong>
-                              {bus.NonRefundable
-                                ? t("Non-refundable fare", "नॉन-रिफंडेबल")
-                                : t(
-                                    "Cancellable before departure",
-                                    "रद्दीकरण योग्य",
-                                  )}
-                            </strong>
-                            <small className="muted">
-                              {t(
-                                "GST invoice & instant PDF ticket included",
-                                "तुरंत पीडीएफ टिकट शामिल",
-                              )}
-                            </small>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {infoTab === "boarding" && (
-                      <div className="rb-info-pane">
-                        <ul className="rb-stop-timeline">
-                          {pick.map((p) => (
-                            <li key={p.PickupCode}>
-                              <strong className="rb-tl-time">
-                                {departureTime(p.PickupTime)}
-                              </strong>
-                              <span className="rb-tl-dot" aria-hidden />
-                              <div>
-                                <strong>{p.PickupName}</strong>
-                                {(p.Address || p.Landmark) && (
-                                  <small className="muted">
-                                    {p.Address || p.Landmark}
-                                  </small>
-                                )}
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {infoTab === "dropping" && (
-                      <div className="rb-info-pane">
-                        <ul className="rb-stop-timeline">
-                          {drop.map((d) => (
-                            <li key={d.DropoffCode}>
-                              <strong className="rb-tl-time">
-                                {departureTime(d.DropoffTime)}
-                              </strong>
-                              <span className="rb-tl-dot" aria-hidden />
-                              <div>
-                                <strong>{d.DropoffName}</strong>
-                                {(d.Address || d.Landmark) && (
-                                  <small className="muted">
-                                    {d.Address || d.Landmark}
-                                  </small>
-                                )}
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {infoTab === "cancel" && (
-                      <div className="rb-info-pane">
-                        {seatQuery.data?.NonRefundable || bus.NonRefundable ? (
-                          <p className="muted">
-                            {t(
-                              "Non-refundable bus ticket.",
-                              "यह टिकट नॉन-रिफंडेबल है।",
-                            )}
+                          <p className="muted rb-route-sub">
+                            {pick.length} {t("boarding points", "बोर्डिंग पॉइंट")}{" "}
+                            · {drop.length}{" "}
+                            {t("dropping points", "ड्रॉपिंग पॉइंट")}
                           </p>
-                        ) : policy?.length ? (
-                          <ul className="rb-policy-list">
-                            {policy.map((slab, idx) => (
-                              <li key={idx}>
-                                <span>
-                                  {slab.Mins !== undefined && slab.Mins > 0
-                                    ? `${Math.round(slab.Mins / 60)}h+ before departure`
-                                    : "Before departure"}
-                                </span>
-                                <strong>
-                                  {slab.Pct !== undefined
-                                    ? `${slab.Pct}% charge`
-                                    : slab.Amt !== undefined
-                                      ? fare(slab.Amt)
-                                      : "—"}
+                          {(() => {
+                            const rawScore =
+                              seatQuery.data?.SuretyScore ?? bus.SuretyScore;
+                            if (!rawScore || rawScore <= 0) return null;
+                            const pct = Math.min(
+                              100,
+                              Math.max(
+                                0,
+                                Math.round(
+                                  rawScore <= 5 ? rawScore * 20 : rawScore,
+                                ),
+                              ),
+                            );
+                            const r = 24;
+                            const circ = 2 * Math.PI * r;
+                            const offset = circ - (pct / 100) * circ;
+                            return (
+                              <div className="rb-gauge-row">
+                                <svg
+                                  width="60"
+                                  height="60"
+                                  viewBox="0 0 60 60"
+                                  className="rb-gauge-svg"
+                                  aria-hidden
+                                >
+                                  <circle
+                                    cx="30"
+                                    cy="30"
+                                    r={r}
+                                    fill="none"
+                                    stroke="var(--border)"
+                                    strokeWidth="5"
+                                  />
+                                  <circle
+                                    cx="30"
+                                    cy="30"
+                                    r={r}
+                                    fill="none"
+                                    stroke="#12995d"
+                                    strokeWidth="5"
+                                    strokeLinecap="round"
+                                    strokeDasharray={circ}
+                                    strokeDashoffset={offset}
+                                    transform="rotate(-90 30 30)"
+                                  />
+                                  <text
+                                    x="30"
+                                    y="34"
+                                    textAnchor="middle"
+                                    fontSize="12"
+                                    fontWeight="800"
+                                    fill="currentColor"
+                                  >
+                                    {pct}%
+                                  </text>
+                                </svg>
+                                <div>
+                                  <strong>
+                                    {t(
+                                      "Service reliability score",
+                                      "सेवा विश्वसनीयता",
+                                    )}
+                                  </strong>
+                                  <small className="muted">
+                                    {t(
+                                      "Live operator rating from supplier telemetry",
+                                      "ऑपरेटर प्रदर्शन स्कोर",
+                                    )}
+                                  </small>
+                                </div>
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      </section>
+
+                      {/* Section 3: Boarding Points */}
+                      <section
+                        ref={(el) => {
+                          secRefs.current.boarding = el;
+                        }}
+                        className="rb-info-section"
+                      >
+                        <div className="rb-info-sec-head">
+                          <h4 className="rb-info-sec-title">
+                            <MapPin size={15} aria-hidden />{" "}
+                            {t("Boarding point", "बोर्डिंग पॉइंट")} ({pick.length})
+                          </h4>
+                        </div>
+                        <ul className="rb-stop-timeline">
+                          {(showAllBoarding ? pick : pick.slice(0, 3)).map(
+                            (p) => (
+                              <li key={p.PickupCode}>
+                                <strong className="rb-tl-time">
+                                  {departureTime(p.PickupTime)}
                                 </strong>
+                                <span className="rb-tl-dot" aria-hidden />
+                                <div>
+                                  <strong>{p.PickupName}</strong>
+                                  {(p.Address || p.Landmark) && (
+                                    <small className="muted">
+                                      {p.Address || p.Landmark}
+                                    </small>
+                                  )}
+                                </div>
                               </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="muted">
-                            {t(
-                              "Operator refund slabs are verified live at cancellation time.",
-                              "रद्दीकरण के समय लाइव रिफंड लागू होता है।",
+                            ),
+                          )}
+                        </ul>
+                        {pick.length > 3 && (
+                          <button
+                            type="button"
+                            className="rb-view-all-link"
+                            aria-expanded={showAllBoarding}
+                            onClick={() => setShowAllBoarding((v) => !v)}
+                          >
+                            {showAllBoarding ? (
+                              <>
+                                <span>
+                                  {t("Show fewer boarding points", "कम दिखाएँ")}
+                                </span>
+                                <ChevronUp size={15} aria-hidden />
+                              </>
+                            ) : (
+                              <>
+                                <span>
+                                  {t(
+                                    `View all ${pick.length} boarding points`,
+                                    `सभी ${pick.length} बोर्डिंग पॉइंट देखें`,
+                                  )}
+                                </span>
+                                <ChevronDown size={15} aria-hidden />
+                              </>
                             )}
-                          </p>
+                          </button>
                         )}
-                      </div>
-                    )}
+                      </section>
 
-                    {infoTab === "amenities" && (
-                      <div className="rb-info-pane">
+                      {/* Section 4: Dropping Points */}
+                      <section
+                        ref={(el) => {
+                          secRefs.current.dropping = el;
+                        }}
+                        className="rb-info-section"
+                      >
+                        <div className="rb-info-sec-head">
+                          <h4 className="rb-info-sec-title">
+                            <MapPin size={15} aria-hidden />{" "}
+                            {t("Dropping point", "ड्रॉपिंग पॉइंट")} ({drop.length})
+                          </h4>
+                        </div>
+                        <ul className="rb-stop-timeline">
+                          {(showAllDropping ? drop : drop.slice(0, 3)).map(
+                            (d) => (
+                              <li key={d.DropoffCode}>
+                                <strong className="rb-tl-time">
+                                  {departureTime(d.DropoffTime)}
+                                </strong>
+                                <span
+                                  className="rb-tl-dot rb-tl-dot-drop"
+                                  aria-hidden
+                                />
+                                <div>
+                                  <strong>{d.DropoffName}</strong>
+                                  {(d.Address || d.Landmark) && (
+                                    <small className="muted">
+                                      {d.Address || d.Landmark}
+                                    </small>
+                                  )}
+                                </div>
+                              </li>
+                            ),
+                          )}
+                        </ul>
+                        {drop.length > 3 && (
+                          <button
+                            type="button"
+                            className="rb-view-all-link"
+                            aria-expanded={showAllDropping}
+                            onClick={() => setShowAllDropping((v) => !v)}
+                          >
+                            {showAllDropping ? (
+                              <>
+                                <span>
+                                  {t("Show fewer dropping points", "कम दिखाएँ")}
+                                </span>
+                                <ChevronUp size={15} aria-hidden />
+                              </>
+                            ) : (
+                              <>
+                                <span>
+                                  {t(
+                                    `View all ${drop.length} dropping points`,
+                                    `सभी ${drop.length} ड्रॉपिंग पॉइंट देखें`,
+                                  )}
+                                </span>
+                                <ChevronDown size={15} aria-hidden />
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </section>
+
+                      {/* Section 5: Amenities */}
+                      <section
+                        ref={(el) => {
+                          secRefs.current.amenities = el;
+                        }}
+                        className="rb-info-section"
+                      >
+                        <h4 className="rb-info-sec-title">
+                          <Wifi size={15} aria-hidden />{" "}
+                          {t("Amenities", "सुविधाएँ")}
+                        </h4>
                         {bus.Amenities?.length ? (
                           <div className="rb-chip-wrap">
                             {bus.Amenities.map((a) => (
@@ -808,8 +1158,65 @@ export default function SeatDialog({
                             {t("Standard coach facilities.", "मानक बस सुविधाएँ।")}
                           </p>
                         )}
-                      </div>
-                    )}
+                      </section>
+
+                      {/* Section 6: Cancellation Policy */}
+                      <section
+                        ref={(el) => {
+                          secRefs.current.cancel = el;
+                        }}
+                        className="rb-info-section"
+                      >
+                        <h4 className="rb-info-sec-title">
+                          <ShieldCheck size={15} aria-hidden />{" "}
+                          {t("Cancellation policy", "रद्दीकरण नीति")}
+                        </h4>
+                        {seatQuery.data?.NonRefundable || bus.NonRefundable ? (
+                          <p className="muted">
+                            {t(
+                              "Non-refundable bus ticket.",
+                              "यह टिकट नॉन-रिफंडेबल है।",
+                            )}
+                          </p>
+                        ) : policy?.length ? (
+                          <table className="rb-policy-table">
+                            <thead>
+                              <tr>
+                                <th>{t("Cancellation time", "समय सीमा")}</th>
+                                <th>{t("Deduction", "शुल्क")}</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {policy.map((slab, idx) => (
+                                <tr key={idx}>
+                                  <td>
+                                    {slab.Mins !== undefined && slab.Mins > 0
+                                      ? `${Math.round(slab.Mins / 60)}h+ before departure`
+                                      : "Before departure"}
+                                  </td>
+                                  <td>
+                                    <strong>
+                                      {slab.Pct !== undefined
+                                        ? `${slab.Pct}%`
+                                        : slab.Amt !== undefined
+                                          ? fare(slab.Amt)
+                                          : "—"}
+                                    </strong>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        ) : (
+                          <p className="muted">
+                            {t(
+                              "Operator refund slabs are verified live at cancellation time.",
+                              "रद्दीकरण के समय लाइव रिफंड लागू होता है।",
+                            )}
+                          </p>
+                        )}
+                      </section>
+                    </div>
                   </div>
                 </aside>
               </div>
@@ -1006,6 +1413,51 @@ export default function SeatDialog({
                         )}
                       </p>
 
+                      {payment === "gateway" && (
+                        <div className="stack">
+                          <p className="notice" role="status">
+                            <ShieldCheck size={18} aria-hidden />
+                            {t(
+                              "Cashfree secure payment window is open. Complete payment there or switch to full-page checkout.",
+                              "Cashfree सुरक्षित भुगतान विंडो खुली है। भुगतान पूरा करें या फुल-पेज पर जाएँ।",
+                            )}
+                          </p>
+                          <div className="ab-resume-actions">
+                            <button
+                              type="button"
+                              className="button secondary pill-btn"
+                              disabled={holdSecondsLeft === 0}
+                              onClick={() => void launch(order, "_self")}
+                            >
+                              {t(
+                                "Switch to full-page checkout",
+                                "फुल-पेज चेकआउट खोलें",
+                              )}
+                            </button>
+                            {(() => {
+                              const hosted = resolveHostedCheckoutUrl(
+                                order.paymentIntent?.paymentUrl,
+                              );
+                              return hosted ? (
+                                <a
+                                  className="button secondary pill-btn"
+                                  href={hosted}
+                                >
+                                  {t("Hosted Cashfree page", "होस्टेड भुगतान पेज")}
+                                </a>
+                              ) : null;
+                            })()}
+                            <button
+                              type="button"
+                              className="button secondary pill-btn"
+                              onClick={() => void verifyOrder(order, false)}
+                            >
+                              {t("Check payment status", "भुगतान स्थिति जांचें")}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
                       {payment === "verify_failed" && (
                         <div className="stack">
                           <p className="muted">
@@ -1153,12 +1605,57 @@ export default function SeatDialog({
                           <span>{dropoff?.DropoffName || trip.to}</span>
                         </div>
                       </div>
-                      <div className="rb-chip-wrap">
-                        {selected.map((s) => (
-                          <span key={s.seat_no} className="rb-seat-chip">
-                            Seat {s.seat_no} · {fare(s.total_fare)}
-                          </span>
-                        ))}
+                      <div className="rb-seat-details-box">
+                        <small className="muted">
+                          {t("Seat details", "सीट विवरण")}
+                        </small>
+                        <div className="rb-seat-details-list">
+                          {selected.map((s) => (
+                            <div
+                              key={s.seat_no}
+                              className="rb-seat-detail-item"
+                            >
+                              <span>
+                                Seat <strong>{s.seat_no}</strong> ·{" "}
+                                {s.deck === 2
+                                  ? t("Upper", "ऊपर")
+                                  : t("Lower", "नीचे")}{" "}
+                                {s.seat_type === 2
+                                  ? t("Sleeper", "स्लीपर")
+                                  : t("Seater", "सीटर")}
+                              </span>
+                              <strong>{fare(s.total_fare)}</strong>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="rb-fare-breakup-mini">
+                        <div>
+                          <span>{t("Base fare", "मूल किराया")}</span>
+                          <span>{fare(baseSum)}</span>
+                        </div>
+                        {taxSum > 0 && (
+                          <div>
+                            <span>{t("GST & Taxes", "जीएसटी और कर")}</span>
+                            <span>{fare(taxSum)}</span>
+                          </div>
+                        )}
+                        {pricing && pricing.discount > 0 && (
+                          <div className="rb-fare-saving">
+                            <span>{t("Coupon discount", "कूपन छूट")}</span>
+                            <span>−{fare(pricing.discount)}</span>
+                          </div>
+                        )}
+                        {pricing && pricing.walletUsed > 0 && (
+                          <div className="rb-fare-saving">
+                            <span>{t("Wallet credit", "वॉलेट उपयोग")}</span>
+                            <span>−{fare(pricing.walletUsed)}</span>
+                          </div>
+                        )}
+                        <div className="rb-fare-total-line">
+                          <strong>{t("Payable now", "देय राशि")}</strong>
+                          <strong>{fare(payableFooter)}</strong>
+                        </div>
                       </div>
                     </div>
                   </aside>
@@ -1167,55 +1664,164 @@ export default function SeatDialog({
             )}
           </div>
 
+          {selected.length > 0 && !order && priceBreakupOpen && (
+            <div
+              className="rb-price-breakup-backdrop"
+              onClick={() => setPriceBreakupOpen(false)}
+            >
+              <div
+                className="rb-price-breakup-card"
+                role="dialog"
+                aria-modal="false"
+                aria-label={t("Price breakup", "कीमत विवरण")}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="rb-price-breakup-head">
+                  <div>
+                    <h3>
+                      <Receipt size={16} aria-hidden />{" "}
+                      {t("Price breakup", "कीमत विवरण")}
+                    </h3>
+                    <small className="muted">
+                      {selected.length}{" "}
+                      {selected.length === 1
+                        ? t("seat", "सीट")
+                        : t("seats", "सीटें")}{" "}
+                      ({selected.map((s) => s.seat_no).join(", ")})
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Close price breakup"
+                    onClick={() => setPriceBreakupOpen(false)}
+                  >
+                    <X size={16} aria-hidden />
+                  </button>
+                </div>
+                <div className="rb-price-breakup-rows">
+                  {selected.map((s) => (
+                    <div key={s.seat_no}>
+                      <span>
+                        Seat {s.seat_no}{" "}
+                        <small className="muted">
+                          ({s.deck === 2 ? "Upper" : "Lower"})
+                        </small>
+                      </span>
+                      <span>{fare(s.base_fare)}</span>
+                    </div>
+                  ))}
+                  {taxSum > 0 && (
+                    <div>
+                      <span>
+                        {t("Operator GST & service taxes", "कर एवं शुल्क")}
+                      </span>
+                      <span>{fare(taxSum)}</span>
+                    </div>
+                  )}
+                  {step === 2 && pricing && pricing.discount > 0 && (
+                    <div className="rb-fare-saving">
+                      <span>{t("Coupon savings", "कूपन बचत")}</span>
+                      <span>−{fare(pricing.discount)}</span>
+                    </div>
+                  )}
+                  {step === 2 && pricing && pricing.walletUsed > 0 && (
+                    <div className="rb-fare-saving">
+                      <span>{t("AiBus wallet applied", "वॉलेट क्रेडिट")}</span>
+                      <span>−{fare(pricing.walletUsed)}</span>
+                    </div>
+                  )}
+                  <div className="rb-price-breakup-total">
+                    <strong>{t("Total amount", "कुल राशि")}</strong>
+                    <strong>{fare(payableFooter)}</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {selected.length > 0 && !order && (
             <div className="checkout-footer">
-              {step > 0 && (
-                <button
-                  type="button"
-                  className="button secondary pill-btn rb-footer-back"
-                  disabled={busy || uncertain}
-                  onClick={() => move(step === 2 ? 1 : 0)}
-                >
-                  <ArrowLeft size={15} aria-hidden />
-                  <span>{t("Back", "वापस")}</span>
-                </button>
-              )}
-              <div aria-live="polite" className="rb-footer-fare">
-                <small>
-                  {selected.length}{" "}
-                  {selected.length === 1 ? t("seat", "सीट") : t("seats", "सीटें")}{" "}
-                  · {selected.map((s) => s.seat_no).join(", ")}
-                  {taxSum > 0 &&
-                    ` (Base ${fare(baseSum)} + Tax ${fare(taxSum)})`}
-                </small>
-                <strong>{fare(payableFooter)}</strong>
+              <div className="rb-floating-checkout-inner">
+                {step > 0 && (
+                  <button
+                    type="button"
+                    className="button secondary pill-btn rb-footer-back"
+                    disabled={busy || uncertain}
+                    onClick={() => move(step === 2 ? 1 : 0)}
+                  >
+                    <ArrowLeft size={15} aria-hidden />
+                    <span>{t("Back", "वापस")}</span>
+                  </button>
+                )}
+                <div aria-live="polite" className="rb-footer-fare">
+                  <small>
+                    {selected.length}{" "}
+                    {selected.length === 1
+                      ? t("seat", "सीट")
+                      : t("seats", "सीटें")}{" "}
+                    · {selected.map((s) => s.seat_no).join(", ")}
+                  </small>
+                  <div className="rb-footer-amount-row">
+                    <strong>{fare(payableFooter)}</strong>
+                    <button
+                      type="button"
+                      className="rb-breakup-trigger"
+                      aria-expanded={priceBreakupOpen}
+                      onClick={() => setPriceBreakupOpen((v) => !v)}
+                    >
+                      <Info size={13} aria-hidden />
+                      <span>{t("Price breakup", "विवरण")}</span>
+                      {priceBreakupOpen ? (
+                        <ChevronDown size={13} aria-hidden />
+                      ) : (
+                        <ChevronUp size={13} aria-hidden />
+                      )}
+                    </button>
+                  </div>
+                </div>
+                {step === 0 && (
+                  <button
+                    type="button"
+                    className="button primary pill-btn rb-footer-next"
+                    onClick={() => move(1)}
+                  >
+                    <span>
+                      {t(
+                        "Select boarding & dropping points",
+                        "बोर्डिंग व ड्रॉपिंग पॉइंट चुनें",
+                      )}
+                    </span>
+                    <ArrowRight size={15} aria-hidden />
+                  </button>
+                )}
+                {step === 1 && (
+                  <button
+                    type="button"
+                    className="button primary pill-btn rb-footer-next"
+                    disabled={!pickup || !dropoff}
+                    onClick={() => move(2)}
+                  >
+                    <span>{t("Continue", "आगे बढ़ें")}</span>
+                    <ArrowRight size={15} aria-hidden />
+                  </button>
+                )}
+                {step === 2 && session.data && (
+                  <button
+                    form="checkout-form"
+                    type="submit"
+                    className="button primary pill-btn rb-footer-next"
+                    disabled={busy || uncertain}
+                  >
+                    <span>
+                      {payableFooter === 0
+                        ? t("Complete booking", "बुकिंग पूरी करें")
+                        : t("Continue to payment", "भुगतान के लिए आगे बढ़ें")}
+                    </span>
+                    <ArrowRight size={15} aria-hidden />
+                  </button>
+                )}
               </div>
-              {step < 2 && (
-                <button
-                  type="button"
-                  className="button primary pill-btn rb-footer-next"
-                  disabled={step === 1 && (!pickup || !dropoff)}
-                  onClick={() => move(step === 0 ? 1 : 2)}
-                >
-                  <span>{t("Continue", "आगे बढ़ें")}</span>
-                  <ArrowRight size={15} aria-hidden />
-                </button>
-              )}
-              {step === 2 && session.data && (
-                <button
-                  form="checkout-form"
-                  type="submit"
-                  className="button primary pill-btn rb-footer-next"
-                  disabled={busy || uncertain}
-                >
-                  <span>
-                    {payableFooter === 0
-                      ? t("Complete booking", "बुकिंग पूरी करें")
-                      : t("Continue to payment", "भुगतान के लिए आगे बढ़ें")}
-                  </span>
-                  <ArrowRight size={15} aria-hidden />
-                </button>
-              )}
             </div>
           )}
         </Dialog.Content>

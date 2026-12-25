@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Noto_Sans_Devanagari } from "next/font/google";
 import { Providers } from "@/src/components/providers";
+import { PageTransition } from "@/src/components/motion";
 import { Shell, SiteFooter } from "@/src/components/shell";
 import "./globals.css";
 
@@ -92,7 +93,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           </a>
           <Shell />
           <main id="main" tabIndex={-1}>
-            {children}
+            <PageTransition>{children}</PageTransition>
           </main>
           <SiteFooter />
         </Providers>

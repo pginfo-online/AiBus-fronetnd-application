@@ -193,7 +193,12 @@ test("checkout submits the held booking, verifies Cashfree payment, and tracks c
   await page.getByRole("button", { name: "View seats" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: /A1.*Available/ }).click();
-  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await dialog
+    .getByRole("button", {
+      name: "Select boarding & dropping points",
+      exact: true,
+    })
+    .click();
   await dialog.getByRole("radio", { name: /Railway Station/ }).check();
   await dialog.getByRole("radio", { name: /Dadar/ }).check();
   await dialog.getByRole("button", { name: "Continue", exact: true }).click();
@@ -333,7 +338,12 @@ test("Cashfree checkout handles payment_aborted dismissal and gateway errors cle
   await page.getByRole("button", { name: "View seats" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: /A1.*Available/ }).click();
-  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await dialog
+    .getByRole("button", {
+      name: "Select boarding & dropping points",
+      exact: true,
+    })
+    .click();
   await dialog.getByRole("radio", { name: /Railway Station/ }).check();
   await dialog.getByRole("radio", { name: /Dadar/ }).check();
   await dialog.getByRole("button", { name: "Continue", exact: true }).click();
@@ -360,6 +370,62 @@ test("Cashfree checkout handles payment_aborted dismissal and gateway errors cle
   await expect(
     dialog.getByRole("button", { name: "Retry Cashfree payment" }),
   ).toBeVisible();
+});
+
+test("Cashfree atom_load_error falls back cleanly to _self redirect without unmounting dialog", async ({
+  page,
+}) => {
+  await page.route("https://sdk.cashfree.com/js/v3/cashfree.js", (r) =>
+    r.fulfill({
+      contentType: "application/javascript",
+      body: "window.__cfTargets = []; window.Cashfree = function() { return { checkout: async function(opts) { window.__cfTargets.push(opts.redirectTarget); if (opts.redirectTarget === '_modal') return { error: { type: 'atom_load_error', code: 'atom_load_error', message: 'Modal failed' } }; return { redirect: true }; } }; };",
+    }),
+  );
+  await page.goto("/account");
+  await signIn(page);
+  await expect(
+    page.getByRole("heading", { name: "Personal information" }),
+  ).toBeVisible();
+
+  await page.goto(route);
+  await page.getByRole("button", { name: "View seats" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /A1.*Available/ }).click();
+  await dialog
+    .getByRole("button", {
+      name: "Select boarding & dropping points",
+      exact: true,
+    })
+    .click();
+  await dialog.getByRole("radio", { name: /Railway Station/ }).check();
+  await dialog.getByRole("radio", { name: /Dadar/ }).check();
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await dialog.getByRole("checkbox", { name: /Asha Rao/i }).click();
+  await dialog.getByRole("button", { name: "Continue to payment" }).click();
+
+  await expect(page).toHaveURL(/\/bookings\/[a-f0-9-]+\?live=1$/i, {
+    timeout: 8000,
+  });
+  const targets = await page.evaluate(
+    () => (window as unknown as { __cfTargets?: string[] }).__cfTargets,
+  );
+  expect(targets).toEqual(["_modal", "_self"]);
+});
+
+test("AI Smart Filter narrows results cleanly and Co-Travellers toggles seats", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(route);
+  await expect(page.getByText("1 bus found")).toBeVisible();
+
+  const smart = page.getByLabel(/AI Smart Filter/i);
+  await smart.fill("non ac under 500");
+  await expect(
+    page.getByRole("heading", { name: "No buses found" }),
+  ).toBeVisible();
+  await smart.fill("ac sleeper under 1500");
+  await expect(page.getByText("Fixture Coach")).toBeVisible();
 });
 
 test("mobile language and theme controls persist", async ({ page }) => {

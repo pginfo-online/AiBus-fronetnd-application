@@ -6,6 +6,7 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 /**
@@ -212,6 +213,99 @@ export function HorizontalCarousel({
           <ChevronRight size={19} aria-hidden />
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * Top navigation progress indicator for route transitions and browser history back/forward.
+ */
+export function RouteProgressBar() {
+  const pathname = usePathname();
+  const [phase, setPhase] = useState<"idle" | "loading" | "finishing">("idle");
+  const prevPathRef = useRef(pathname);
+  const safetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const finishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    function beginNavigation() {
+      if (safetyTimerRef.current) clearTimeout(safetyTimerRef.current);
+      if (finishTimerRef.current) clearTimeout(finishTimerRef.current);
+      setPhase("loading");
+      safetyTimerRef.current = setTimeout(() => {
+        setPhase("idle");
+      }, 4500);
+    }
+
+    function onDocumentClick(event: MouseEvent) {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      const anchor = (event.target as Element | null)?.closest?.("a[href]");
+      if (!anchor || anchor.getAttribute("target") === "_blank") return;
+      try {
+        const nextUrl = new URL(
+          anchor.getAttribute("href")!,
+          window.location.href,
+        );
+        if (
+          nextUrl.origin === window.location.origin &&
+          nextUrl.pathname !== window.location.pathname
+        ) {
+          beginNavigation();
+        }
+      } catch {}
+    }
+
+    function onPopState() {
+      beginNavigation();
+    }
+
+    document.addEventListener("click", onDocumentClick, true);
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      document.removeEventListener("click", onDocumentClick, true);
+      window.removeEventListener("popstate", onPopState);
+      if (safetyTimerRef.current) clearTimeout(safetyTimerRef.current);
+      if (finishTimerRef.current) clearTimeout(finishTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (pathname === prevPathRef.current) return;
+    prevPathRef.current = pathname;
+    if (safetyTimerRef.current) clearTimeout(safetyTimerRef.current);
+    setPhase("finishing");
+    finishTimerRef.current = setTimeout(() => {
+      setPhase("idle");
+    }, 240);
+  }, [pathname]);
+
+  if (phase === "idle") return null;
+
+  return (
+    <div
+      className={`ab-route-progress ${phase === "finishing" ? "is-finishing" : ""}`}
+      aria-hidden
+    />
+  );
+}
+
+/**
+ * Hardware-accelerated subtle entrance transition across top-level route changes.
+ */
+export function PageTransition({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  return (
+    <div key={pathname} className="ab-page-transition">
+      {children}
     </div>
   );
 }

@@ -55,6 +55,48 @@ declare global {
 }
 
 let sdkLoadPromise: Promise<void> | undefined;
+let cachedFactory: CashfreeFactory | undefined;
+const sdkInstances = new Map<"sandbox" | "production", CashfreeSdkInstance>();
+
+export function cleanupCashfreeOverlays() {
+  if (typeof document === "undefined") return;
+  const selectors = [
+    "#cashfree-modal-iframe",
+    ".cashfree-modal-container",
+    "[id^='loaderfull-global']",
+    "iframe[id^='cashfree-modal']",
+  ];
+  for (const selector of selectors) {
+    document.querySelectorAll(selector).forEach((el) => {
+      try {
+        el.remove();
+      } catch {}
+    });
+  }
+  try {
+    if (document.documentElement.style.overflow === "hidden") {
+      document.documentElement.style.overflow = "";
+    }
+    if (document.body?.style?.overflow === "hidden") {
+      document.body.style.overflow = "";
+    }
+  } catch {}
+}
+
+export function resolveHostedCheckoutUrl(
+  paymentUrl?: string | null,
+): string | undefined {
+  if (!paymentUrl) return undefined;
+  const normalized = paymentUrl.trim();
+  if (!normalized) return undefined;
+  if (normalized.startsWith("/api/v1/")) {
+    return "/api/aibus/" + normalized.slice("/api/v1/".length);
+  }
+  if (normalized.startsWith("/api/aibus/")) {
+    return normalized;
+  }
+  return undefined;
+}
 
 function getStores(): Storage[] {
   if (typeof window === "undefined") return [];
@@ -219,12 +261,33 @@ async function ensureCashfreeSdk(): Promise<CashfreeFactory> {
   return window.Cashfree;
 }
 
+export function preloadCashfreeSdk() {
+  if (typeof window === "undefined") return;
+  void ensureCashfreeSdk().catch(() => {});
+}
+
+function getCashfreeInstance(
+  Cashfree: CashfreeFactory,
+  mode: "sandbox" | "production",
+): CashfreeSdkInstance {
+  if (cachedFactory !== Cashfree) {
+    cachedFactory = Cashfree;
+    sdkInstances.clear();
+  }
+  const existing = sdkInstances.get(mode);
+  if (existing) return existing;
+  const created = Cashfree({ mode });
+  sdkInstances.set(mode, created);
+  return created;
+}
+
 export async function openCashfreeCheckout(
   intent: CashfreeIntent,
   context: Omit<
     PendingPaymentContext,
     "merchantTxnId" | "gatewayOrderId" | "amount" | "createdAt"
   >,
+  options?: { redirectTarget?: "_modal" | "_self" },
 ): Promise<{
   outcome: "completed" | "redirected" | "dismissed" | "error";
   message?: string;
@@ -246,15 +309,50 @@ export async function openCashfreeCheckout(
     createdAt: Date.now(),
   });
 
+  cleanupCashfreeOverlays();
   const Cashfree = await ensureCashfreeSdk();
+  const preferredTarget = options?.redirectTarget ?? "_modal";
   let result: CashfreeCheckoutResult;
   try {
-    const instance = Cashfree({ mode: intent.sdkPayload.environment });
+    const instance = getCashfreeInstance(
+      Cashfree,
+      intent.sdkPayload.environment,
+    );
     result = await instance.checkout({
       paymentSessionId: intent.sdkPayload.paymentSessionId,
-      redirectTarget: "_modal",
+      redirectTarget: preferredTarget,
     });
+
+    if (
+      preferredTarget === "_modal" &&
+      (result?.error?.type === "atom_load_error" ||
+        result?.error?.code === "atom_load_error")
+    ) {
+      cleanupCashfreeOverlays();
+      result = await instance.checkout({
+        paymentSessionId: intent.sdkPayload.paymentSessionId,
+        redirectTarget: "_self",
+      });
+    }
   } catch (err) {
+    cleanupCashfreeOverlays();
+    if (preferredTarget === "_modal") {
+      try {
+        const instance = getCashfreeInstance(
+          Cashfree,
+          intent.sdkPayload.environment,
+        );
+        result = await instance.checkout({
+          paymentSessionId: intent.sdkPayload.paymentSessionId,
+          redirectTarget: "_self",
+        });
+        if (result?.redirect) {
+          return { outcome: "redirected" };
+        }
+      } catch {
+        // Surface original failure below
+      }
+    }
     throw new CashfreeError(
       err instanceof Error && err.message
         ? err.message
@@ -265,6 +363,7 @@ export async function openCashfreeCheckout(
   if (result?.redirect) {
     return { outcome: "redirected" };
   }
+  cleanupCashfreeOverlays();
   if (result?.paymentDetails) {
     return {
       outcome: "completed",

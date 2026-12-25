@@ -38,6 +38,7 @@ export function PaymentReturn() {
   const orderIdParam =
     params.get("order_id") ||
     params.get("merchantTxnId") ||
+    params.get("merchant_txn_id") ||
     params.get("orderId");
   const bookingIdParam = params.get("bookingId");
   const kindParam = params.get("kind");

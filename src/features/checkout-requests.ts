@@ -22,7 +22,12 @@ export async function createOrder(
   dropping: z.infer<typeof dropoff>,
   seats: Seat[],
   people: ContactData,
-  options?: { expectedPayable?: number },
+  options?: {
+    expectedPayable?: number;
+    holdKey?: string;
+    sessionKey?: string;
+    redirectUrl?: string;
+  },
 ): Promise<Order> {
   const route = { ...journeyQuery(trip), busId: bus.RouteBusId };
   const passengers = seats.map((seat, i) => ({
@@ -33,13 +38,20 @@ export async function createOrder(
     isAcSeat: bus.IsAC,
   }));
   const holdKey =
-    typeof crypto !== "undefined" && crypto.randomUUID
+    options?.holdKey ??
+    (typeof crypto !== "undefined" && crypto.randomUUID
       ? crypto.randomUUID()
-      : undefined;
+      : undefined);
   const sessionKey =
-    typeof crypto !== "undefined" && crypto.randomUUID
+    options?.sessionKey ??
+    (typeof crypto !== "undefined" && crypto.randomUUID
       ? crypto.randomUUID()
-      : undefined;
+      : undefined);
+  const redirectUrl =
+    options?.redirectUrl ??
+    (typeof window !== "undefined" && window.location?.origin
+      ? `${window.location.origin}/payment/complete?order_id={order_id}`
+      : undefined);
 
   const reserved = await api("holds", hold, {
     method: "POST",
@@ -118,6 +130,7 @@ export async function createOrder(
         : {}),
       gateway: "CASHFREE",
       useWallet: Boolean(people.useWallet),
+      ...(redirectUrl ? { redirectUrl } : {}),
     },
   });
 

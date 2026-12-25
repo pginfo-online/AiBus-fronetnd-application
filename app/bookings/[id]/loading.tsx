@@ -1,9 +1,9 @@
-import { Skeleton } from "@/src/components/state";
+import { BookingDetailSkeleton } from "@/src/components/state";
 
 export default function LoadingBooking() {
   return (
     <div className="wrap section-page">
-      <Skeleton label="Loading booking details" />
+      <BookingDetailSkeleton label="Loading booking details" />
     </div>
   );
 }

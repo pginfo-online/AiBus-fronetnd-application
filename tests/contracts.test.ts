@@ -6,6 +6,7 @@ import {
   CashfreeError,
   clearPendingPayment,
   readPendingPayment,
+  resolveHostedCheckoutUrl,
   savePendingPayment,
 } from "@/src/features/cashfree";
 import {
@@ -213,6 +214,18 @@ describe("Cashfree helpers and CSP", () => {
     )?.value;
     expect(csp).toContain("form-action 'self' https:");
     expect(csp).toContain("https://sdk.cashfree.com");
+    expect(csp).toContain(
+      "font-src 'self' https://sdk.cashfree.com https://*.cashfree.com data:",
+    );
+  });
+
+  it("rewrites backend relative Cashfree checkout URLs to the Next BFF route", () => {
+    expect(resolveHostedCheckoutUrl("/api/v1/payments/checkout/ord_123")).toBe(
+      "/api/aibus/payments/checkout/ord_123",
+    );
+    expect(
+      resolveHostedCheckoutUrl("https://evil.example.com"),
+    ).toBeUndefined();
   });
 });
 

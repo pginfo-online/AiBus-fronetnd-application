@@ -175,6 +175,13 @@ async function handle(
         ? "text/event-stream"
         : "application/json",
   });
+  const forwardedFor = req.headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    upstreamHeaders.set("X-Forwarded-For", forwardedFor);
+  } else {
+    const realIp = req.headers.get("x-real-ip");
+    if (realIp) upstreamHeaders.set("X-Forwarded-For", realIp);
+  }
 
   if ((scope === "private" || scope === "optional") && token) {
     upstreamHeaders.set("Authorization", `Bearer ${token}`);

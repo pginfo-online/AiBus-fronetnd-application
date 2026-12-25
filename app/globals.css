@@ -7455,7 +7455,795 @@ textarea:focus {
   .ab-auth-subtab,
   .ab-day-btn,
   .ab-offer-quick-chip,
-  .mobile-nav a {
+  .mobile-nav a,
+  .rb-price-breakup-card {
     transition: none;
+    animation: none;
+  }
+}
+
+/* Redesigned Seat Selection & Floating Checkout Bar */
+.rb-step-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #12995d;
+  color: #fff;
+  flex-shrink: 0;
+}
+.checkout-steps li[data-completed="true"] {
+  color: var(--text);
+}
+
+.seat-berth-horizontal {
+  min-width: 86px;
+  min-height: 48px;
+  padding: 6px 10px;
+}
+.seat-horizontal-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.seat-pillow-vert {
+  width: 6px;
+  height: 24px;
+}
+.seat:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08);
+}
+
+.rb-seat-info-card {
+  gap: 10px;
+  max-height: calc(min(92dvh, 880px) - 180px);
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.rb-seat-info-scroll {
+  overflow-y: auto;
+  display: grid;
+  gap: 18px;
+  padding-right: 4px;
+  scroll-behavior: smooth;
+}
+.rb-info-section {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.rb-info-section:last-child {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+.rb-info-sec-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rb-info-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rb-why-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.rb-why-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+.rb-why-card strong {
+  display: block;
+  font-size: 0.8rem;
+}
+.rb-why-card small {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+.rb-route-card-inner {
+  display: grid;
+  gap: 10px;
+}
+.rb-route-stops-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+.rb-route-line {
+  flex: 1 1 20px;
+  height: 2px;
+  background: var(--border-strong);
+  border-radius: 2px;
+}
+.rb-route-sub {
+  margin: 0;
+  font-size: 0.8rem;
+}
+.rb-gauge-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.rb-gauge-row strong,
+.rb-gauge-row small {
+  display: block;
+}
+.rb-gauge-row strong {
+  font-size: 0.84rem;
+}
+.rb-tl-dot-drop {
+  background: var(--accent, #2563eb);
+}
+.rb-view-all-link {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--brand);
+  cursor: pointer;
+}
+.rb-view-all-link:hover {
+  text-decoration: underline;
+}
+.rb-policy-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  background: var(--bg);
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.rb-policy-table th,
+.rb-policy-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+.rb-policy-table th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  background: var(--surface-2);
+}
+.rb-policy-table tr:last-child td {
+  border-bottom: 0;
+}
+.muted-badge {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.rb-seat-details-box {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.rb-seat-details-list {
+  display: grid;
+  gap: 6px;
+}
+.rb-seat-detail-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.84rem;
+}
+.rb-fare-breakup-mini {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 0.84rem;
+}
+.rb-fare-breakup-mini > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.rb-fare-saving {
+  color: var(--success);
+  font-weight: 700;
+}
+.rb-fare-total-line {
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-strong);
+  font-size: 0.96rem;
+}
+
+.checkout-footer {
+  padding: 10px 18px calc(10px + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, var(--bg) 35%);
+  border-top: 0;
+  display: flex;
+  justify-content: center;
+}
+.rb-floating-checkout-inner {
+  width: min(760px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 10px 16px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.rb-footer-fare {
+  justify-items: start;
+  text-align: left;
+  gap: 2px;
+}
+.rb-footer-amount-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rb-breakup-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--brand);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.rb-price-breakup-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.35);
+  z-index: 65;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px 16px 94px;
+}
+.rb-price-breakup-card {
+  width: min(440px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 18px;
+  box-shadow: var(--shadow-lg);
+  display: grid;
+  gap: 12px;
+  animation: slideUpSheet 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rb-price-breakup-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.rb-price-breakup-head h3 {
+  margin: 0;
+  font-size: 1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rb-price-breakup-rows {
+  display: grid;
+  gap: 8px;
+  font-size: 0.88rem;
+}
+.rb-price-breakup-rows > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rb-price-breakup-total {
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-strong);
+  font-size: 1rem;
+}
+
+@media (max-width: 920px) {
+  .rb-seat-info-card {
+    max-height: none;
+    position: static;
+  }
+  .rb-seat-info-scroll {
+    overflow: visible;
+    max-height: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .rb-why-grid {
+    grid-template-columns: 1fr;
+  }
+  .rb-floating-checkout-inner {
+    border-radius: 16px;
+    padding: 10px 12px;
+    justify-content: space-between;
+  }
+  .rb-price-breakup-backdrop {
+    padding: 12px 12px 86px;
+  }
+  .rb-cotravellers-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Passenger Info & Co-Travellers (ref-8 design) */
+.rb-card-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rb-saved-contact-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--success);
+  background: var(--success-bg);
+}
+.rb-cotravellers-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.96rem;
+}
+.rb-add-pax-btn {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+}
+.rb-cotravellers-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.rb-cotraveller-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.14s ease,
+    background-color 0.14s ease;
+}
+.rb-cotraveller-chip.active {
+  border-color: var(--brand);
+  background: var(--blush);
+}
+.rb-cotraveller-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--surface);
+  color: #fff;
+}
+.rb-cotraveller-chip.active .rb-cotraveller-check {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.rb-cotraveller-meta {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.rb-cotraveller-meta strong {
+  font-size: 0.86rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rb-cotraveller-meta small {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+.rb-quick-add-pax {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg);
+  display: grid;
+  gap: 10px;
+}
+.rb-quick-add-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.rb-save-pax-opt {
+  padding: 4px 2px;
+}
+
+/* Search Popover Highlights, Recent Routes & SRP Dim Backdrop */
+.rb-sugg-mark {
+  background: transparent;
+  color: var(--brand);
+  font-weight: 800;
+  padding: 0;
+}
+.rb-search-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.34);
+  z-index: 38;
+  animation: fadeInSoft 0.16s ease;
+}
+.rb-route-sugg {
+  padding: 0 !important;
+}
+.rb-route-sugg-btn {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  padding: 9px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.rb-route-tag {
+  margin-left: auto;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--brand-ink);
+  background: var(--blush);
+  padding: 2px 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* AI Smart Filter (SRP Sidebar) */
+.rb-ai-filter-box {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(135deg, var(--surface) 0%, var(--surface-2) 100%);
+  display: grid;
+  gap: 6px;
+}
+.rb-ai-filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--brand);
+}
+.rb-ai-filter-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.rb-ai-filter-input-wrap input {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 32px 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font: inherit;
+  font-size: 0.82rem;
+}
+.rb-ai-filter-input-wrap .rb-clear-btn {
+  position: absolute;
+  right: 8px;
+}
+.rb-ai-filter-hint {
+  font-size: 0.74rem;
+}
+
+/* Pull-to-Refresh & My Bookings Toolbar */
+.ab-ptr-root {
+  position: relative;
+}
+.ab-ptr-indicator {
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    height 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.16s ease;
+}
+.ab-ptr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.ab-bookings-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ab-bookings-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  min-height: 40px;
+  min-width: min(290px, 100%);
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+}
+.ab-bookings-search input {
+  border: 0 !important;
+  background: transparent;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 0;
+  font: inherit;
+  font-size: 0.86rem;
+}
+.ab-bookings-search input:focus {
+  outline: none;
+}
+.ab-refresh-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--warning-bg, #fffbeb);
+  border: 1px solid var(--border);
+  font-size: 0.84rem;
+}
+
+@keyframes fadeInSoft {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.rb-search-card.compact {
+  z-index: 39;
+}
+
+/* Route Progress Bar & Smooth Page Transitions */
+.ab-route-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 90;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    var(--brand) 0%,
+    #fb7185 55%,
+    var(--brand) 100%
+  );
+  transform-origin: left center;
+  animation: routeProgressGrow 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.ab-route-progress.is-finishing {
+  animation: none;
+  transform: scaleX(1);
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+@keyframes routeProgressGrow {
+  0% {
+    transform: scaleX(0.12);
+    opacity: 1;
+  }
+  65% {
+    transform: scaleX(0.76);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(0.92);
+    opacity: 1;
+  }
+}
+
+.ab-page-transition {
+  animation: pageEnterSlide 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes pageEnterSlide {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Contextual Shimmer Skeleton Loaders */
+.ab-skel-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+.ab-skel-hero {
+  border-radius: 20px;
+  padding: 20px;
+}
+.ab-skel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ab-skel-line,
+.ab-skel-pill,
+.ab-skel-btn,
+.ab-skel-seat {
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 25%,
+    var(--border) 50%,
+    var(--surface-2) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmerSlide 1.35s infinite linear;
+  border-radius: 8px;
+}
+.ab-skel-line {
+  height: 14px;
+}
+.ab-skel-line.w-20 {
+  width: 20%;
+}
+.ab-skel-line.w-25 {
+  width: 25%;
+}
+.ab-skel-line.w-30 {
+  width: 30%;
+}
+.ab-skel-line.w-35 {
+  width: 35%;
+}
+.ab-skel-line.w-40 {
+  width: 40%;
+}
+.ab-skel-line.w-45 {
+  width: 45%;
+}
+.ab-skel-line.w-50 {
+  width: 50%;
+}
+.ab-skel-line.w-55 {
+  width: 55%;
+}
+.ab-skel-line.w-60 {
+  width: 60%;
+}
+.ab-skel-line.w-65 {
+  width: 65%;
+}
+.ab-skel-pill {
+  width: 72px;
+  height: 24px;
+  border-radius: 999px;
+}
+.ab-skel-btn {
+  width: 112px;
+  height: 36px;
+  border-radius: 999px;
+}
+.ab-skel-decks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+.ab-skel-deck {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+}
+.ab-skel-seats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.ab-skel-seat {
+  height: 54px;
+  border-radius: 10px;
+}
+@keyframes shimmerSlide {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ab-page-transition,
+  .ab-route-progress,
+  .ab-skel-line,
+  .ab-skel-pill,
+  .ab-skel-btn,
+  .ab-skel-seat {
+    animation: none;
   }
 }

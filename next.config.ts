@@ -12,7 +12,7 @@ const nextConfig: NextConfig = {
       "default-src 'self'",
       `script-src 'self' 'unsafe-inline' ${development ? "'unsafe-eval' " : ""}https://sdk.cashfree.com https://*.cashfree.com`,
       "style-src 'self' 'unsafe-inline' https://sdk.cashfree.com https://*.cashfree.com",
-      "font-src 'self' data:",
+      "font-src 'self' https://sdk.cashfree.com https://*.cashfree.com data:",
       "img-src 'self' data: blob: https://*.cashfree.com",
       "connect-src 'self' https://sdk.cashfree.com https://*.cashfree.com",
       "frame-src https://sdk.cashfree.com https://*.cashfree.com",

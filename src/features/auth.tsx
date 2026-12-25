@@ -51,6 +51,18 @@ export async function signOutUser(client: QueryClient) {
   try {
     await api("auth/logout", z.null(), { method: "POST", body: {} });
   } finally {
+    if (typeof window !== "undefined") {
+      for (const store of [window.sessionStorage, window.localStorage]) {
+        try {
+          for (let i = store.length - 1; i >= 0; i--) {
+            const k = store.key(i);
+            if (k && k.startsWith("aibus:contact:")) {
+              store.removeItem(k);
+            }
+          }
+        } catch {}
+      }
+    }
     resetSessionRefreshState();
     await client.resetQueries({ queryKey: ["session"] });
   }

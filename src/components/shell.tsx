@@ -7,6 +7,7 @@ import { SignIn, useProfile } from "@/src/features/auth";
 import { AccountDrawer } from "./nav/AccountDrawer";
 import { MobileBottomNav } from "./nav/MobileBottomNav";
 import { Navbar } from "./nav/Navbar";
+import { RouteProgressBar } from "./motion";
 
 export { SiteFooter } from "./nav/SiteFooter";
 
@@ -25,6 +26,7 @@ export function Shell() {
 
   return (
     <>
+      <RouteProgressBar />
       <Navbar
         displayName={displayName}
         onOpenAccount={() => setDrawerOpen(true)}

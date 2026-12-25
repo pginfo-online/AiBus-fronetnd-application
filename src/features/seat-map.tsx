@@ -197,19 +197,35 @@ export function SeatMap({
                     >
                       <span className="seat-shape" aria-hidden>
                         {isBerth ? (
-                          <>
-                            <span className="seat-label-in">
-                              {active ? (
-                                <>
-                                  <Check size={11} aria-hidden />
-                                  <span>{seat.seat_no}</span>
-                                </>
-                              ) : (
-                                seat.seat_no
-                              )}
+                          isHorizontal ? (
+                            <span className="seat-horizontal-inner">
+                              <span className="seat-pillow seat-pillow-vert" />
+                              <span className="seat-label-in">
+                                {active ? (
+                                  <>
+                                    <Check size={11} aria-hidden />
+                                    <span>{seat.seat_no}</span>
+                                  </>
+                                ) : (
+                                  seat.seat_no
+                                )}
+                              </span>
                             </span>
-                            <span className="seat-pillow" />
-                          </>
+                          ) : (
+                            <>
+                              <span className="seat-label-in">
+                                {active ? (
+                                  <>
+                                    <Check size={11} aria-hidden />
+                                    <span>{seat.seat_no}</span>
+                                  </>
+                                ) : (
+                                  seat.seat_no
+                                )}
+                              </span>
+                              <span className="seat-pillow" />
+                            </>
+                          )
                         ) : (
                           <>
                             {active ? (

@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { api } from "@/src/api/client";
 import { results, type Bus } from "@/src/api/contracts";
-import { Empty, Problem, Skeleton } from "@/src/components/state";
+import { Empty, Problem, SearchResultsSkeleton } from "@/src/components/state";
 import {
   usePreferences,
   useSrpDock,
@@ -438,6 +438,7 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
   const [visibleCount, setVisibleCount] = useState(24);
   const [boardingSearch, setBoardingSearch] = useState("");
   const [droppingSearch, setDroppingSearch] = useState("");
+  const [smartFilterQuery, setSmartFilterQuery] = useState("");
   const opener = useRef<HTMLElement | null>(null);
   const docked = useSrpDock((s) => s.docked);
   const setSrpDock = useSrpDock((s) => s.setSrpDock);
@@ -453,6 +454,7 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
     });
     const onScroll = () => {
       const y = window.scrollY;
+      if (y <= 60) setModifyOpen(false);
       setSrpDock({
         docked:
           y >= 120 ? true : y <= 60 ? false : useSrpDock.getState().docked,
@@ -526,6 +528,80 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
     };
   }, [allBuses]);
 
+  const parsedSmart = useMemo(() => {
+    const q = smartFilterQuery.trim().toLowerCase();
+    if (!q) {
+      return {
+        active: false,
+        requireAc: undefined as boolean | undefined,
+        requireSleeper: undefined as boolean | undefined,
+        maxPrice: undefined as number | undefined,
+        buckets: [] as TimeBucket[],
+        requirePrimo: false,
+        requireGps: false,
+        requireFreeCancel: false,
+        amenityTerms: [] as string[],
+        freeTextTerms: [] as string[],
+      };
+    }
+
+    let requireAc: boolean | undefined;
+    if (/\bnon[-\s]?ac\b/.test(q)) requireAc = false;
+    else if (/\bac\b/.test(q)) requireAc = true;
+
+    let requireSleeper: boolean | undefined;
+    if (/\bsleeper\b/.test(q)) requireSleeper = true;
+    else if (/\bseater\b/.test(q)) requireSleeper = false;
+
+    const priceMatch =
+      /(?:under|below|less\s*than|max|<=?)\s*₹?\s*(\d{2,5})/i.exec(q);
+    const maxPrice = priceMatch ? Number(priceMatch[1]) : undefined;
+
+    const buckets: TimeBucket[] = [];
+    if (/\b(morning|am)\b/.test(q) && !/\bafternoon\b/.test(q)) {
+      buckets.push("MORNING");
+    }
+    if (/\bafternoon\b/.test(q)) buckets.push("AFTERNOON");
+    if (/\b(evening|after\s*[5-9]\s*pm|late)\b/.test(q)) {
+      buckets.push("EVENING");
+    }
+    if (/\b(night|midnight|early|before\s*6\s*am)\b/.test(q)) {
+      buckets.push("NIGHT");
+    }
+
+    const requirePrimo = /\bprimo\b/.test(q);
+    const requireGps = /\b(gps|live|track)\b/.test(q);
+    const requireFreeCancel = /\b(refund|cancel|refundable)\b/.test(q);
+
+    const knownAmenities = ["wifi", "charging", "blanket", "water", "tv"];
+    const amenityTerms = knownAmenities.filter((k) => q.includes(k));
+
+    const residual = q
+      .replace(/\bnon[-\s]?ac\b/g, "")
+      .replace(
+        /\b(ac|sleeper|seater|primo|gps|live|track|refund|refundable|cancel|morning|afternoon|evening|night|midnight|early|late|bus|buses|under|below|less|than|max|after|before|with|for)\b/g,
+        "",
+      )
+      .replace(/\b(?:under|below|less\s*than|max|<=?)\s*₹?\s*\d{2,5}/g, "")
+      .replace(/[₹,\d]+/g, "")
+      .trim()
+      .split(/\s+/)
+      .filter((t) => t.length >= 3);
+
+    return {
+      active: true,
+      requireAc,
+      requireSleeper,
+      maxPrice,
+      buckets,
+      requirePrimo,
+      requireGps,
+      requireFreeCancel,
+      amenityTerms,
+      freeTextTerms: residual,
+    };
+  }, [smartFilterQuery]);
+
   const filteredBuses = useMemo(() => {
     return allBuses.filter((b) => {
       if (clientFilters.depBuckets.length) {
@@ -569,9 +645,56 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
       if (clientFilters.onlyGps && !b.IsGPS) return false;
       if (clientFilters.onlyMTicket && !b.MTicket) return false;
       if (clientFilters.onlyPrimo && !b.IsPremium) return false;
+
+      if (parsedSmart.active) {
+        if (
+          parsedSmart.requireAc !== undefined &&
+          b.IsAC !== parsedSmart.requireAc
+        ) {
+          return false;
+        }
+        if (
+          parsedSmart.requireSleeper !== undefined &&
+          b.IsSleeper !== parsedSmart.requireSleeper
+        ) {
+          return false;
+        }
+        if (
+          parsedSmart.maxPrice !== undefined &&
+          b.TotalFare > parsedSmart.maxPrice
+        ) {
+          return false;
+        }
+        if (parsedSmart.buckets.length) {
+          const db = timeBucket(b.DepartureTime);
+          if (!db || !parsedSmart.buckets.includes(db)) return false;
+        }
+        if (parsedSmart.requirePrimo && !b.IsPremium) return false;
+        if (parsedSmart.requireGps && !b.IsGPS) return false;
+        if (parsedSmart.requireFreeCancel && b.NonRefundable !== false)
+          return false;
+        if (parsedSmart.amenityTerms.length) {
+          const amLower = (b.Amenities ?? []).join(" ").toLowerCase();
+          if (!parsedSmart.amenityTerms.every((term) => amLower.includes(term)))
+            return false;
+        }
+        if (parsedSmart.freeTextTerms.length) {
+          const hay = [
+            b.CompanyName,
+            b.BusTypeName,
+            ...b.BoardingPoints.map((p) => p.PickupName),
+            ...b.DroppingPoints.map((d) => d.DropoffName),
+          ]
+            .join(" ")
+            .toLowerCase();
+          if (!parsedSmart.freeTextTerms.every((term) => hay.includes(term))) {
+            return false;
+          }
+        }
+      }
       return true;
     });
-  }, [allBuses, clientFilters]);
+  }, [allBuses, clientFilters, parsedSmart]);
 
   const counts = useMemo(() => {
     let primo = 0;
@@ -614,6 +737,7 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
   }
 
   function clearAllFilters() {
+    setSmartFilterQuery("");
     setClientFilters(emptyClientFilters);
     applyUrlFilters({ sortBy: filters.sortBy });
   }
@@ -645,7 +769,8 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
     (clientFilters.onlyFreeCancel ? 1 : 0) +
     (clientFilters.onlyGps ? 1 : 0) +
     (clientFilters.onlyMTicket ? 1 : 0) +
-    (clientFilters.onlyPrimo ? 1 : 0);
+    (clientFilters.onlyPrimo ? 1 : 0) +
+    (parsedSmart.active ? 1 : 0);
 
   return (
     <div className="rb-srp-page">
@@ -722,20 +847,14 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
         {/* Inline Hero Search Bar (smoothly docks into top navbar on scroll down) */}
         <div
           className={
-            docked
+            docked && !modifyOpen
               ? "wrap rb-srp-search-holder docked-hidden"
               : "wrap rb-srp-search-holder"
           }
-          aria-hidden={docked}
+          aria-hidden={docked && !modifyOpen}
         >
           <SearchBox initial={j} defaultDate={today} compact />
         </div>
-
-        {modifyOpen && (
-          <div className="wrap rb-modify-panel">
-            <SearchBox initial={j} defaultDate={today} compact />
-          </div>
-        )}
 
         <div
           className={docked ? "rb-srp-subbar docked-hidden" : "rb-srp-subbar"}
@@ -848,6 +967,43 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                   <RotateCcw size={13} aria-hidden />
                   {t("Clear all", "सभी हटाएँ")}
                 </button>
+              )}
+            </div>
+
+            <div className="rb-ai-filter-box">
+              <label className="rb-ai-filter-label" htmlFor="ai-smart-filter">
+                <Sparkles size={14} aria-hidden />
+                <span>{t("AI Smart Filter", "AI स्मार्ट फ़िल्टर")}</span>
+              </label>
+              <div className="rb-ai-filter-input-wrap">
+                <input
+                  id="ai-smart-filter"
+                  type="search"
+                  value={smartFilterQuery}
+                  onChange={(e) => setSmartFilterQuery(e.target.value)}
+                  placeholder={t(
+                    "Try: AC sleeper under 1000 evening",
+                    "उदाहरण: AC sleeper under 1000",
+                  )}
+                />
+                {smartFilterQuery && (
+                  <button
+                    type="button"
+                    className="rb-clear-btn"
+                    aria-label={t("Clear smart filter", "फ़िल्टर साफ़ करें")}
+                    onClick={() => setSmartFilterQuery("")}
+                  >
+                    <X size={13} aria-hidden />
+                  </button>
+                )}
+              </div>
+              {parsedSmart.active && (
+                <small className="muted rb-ai-filter-hint">
+                  {t(
+                    `Matched ${filteredBuses.length} of ${allBuses.length} buses`,
+                    `${allBuses.length} में से ${filteredBuses.length} बसें मिलीं`,
+                  )}
+                </small>
               )}
             </div>
 
@@ -1494,9 +1650,8 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
             )}
 
             {query.isPending ? (
-              <Skeleton
+              <SearchResultsSkeleton
                 label={t("Searching buses", "बसें खोजी जा रही हैं")}
-                rows={4}
               />
             ) : query.isError ? (
               <Problem error={query.error} retry={() => query.refetch()} />
