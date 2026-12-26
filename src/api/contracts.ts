@@ -332,6 +332,22 @@ export const cashfreePaymentIntent = z.object({
   paymentOptions: paymentOptionsCatalog.optional(),
 });
 
+export const dynamicQrResponse = z.object({
+  kind: z.enum(["booking", "wallet"]).default("booking"),
+  gateway: z.literal("CASHFREE"),
+  bookingId: z.string().optional(),
+  paymentId: z.string().optional(),
+  merchantTxnId: z.string().regex(/^[a-zA-Z0-9_-]{3,80}$/),
+  gatewayOrderId: z.string().regex(/^[a-zA-Z0-9_-]{3,80}$/),
+  cfPaymentId: z.string().optional(),
+  qrCode: z.string().min(10),
+  channel: z.enum(["qrcode", "terminal_qr"]).default("qrcode"),
+  paymentUrl: z.string().optional(),
+  amount: money.refine((n) => n >= 1, "Minimum QR amount is ₹1"),
+  currency: z.literal("INR"),
+  expiresAt: z.string().optional(),
+});
+
 export const checkout = z.object({
   confirmed: z.boolean().optional(),
   booking: booking.pick({ id: true, bookingNumber: true, status: true }),

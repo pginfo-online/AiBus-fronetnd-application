@@ -554,3 +554,47 @@ test("city search handles one letter, clearing, empty results and retry", async 
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page.getByRole("option", { name: "Pune" })).toBeVisible();
 });
+
+test("checkout supports Cashfree UPI QR code payment and confirms booking", async ({
+  page,
+}) => {
+  await page.goto("/account");
+  await signIn(page);
+  await expect(
+    page.getByRole("heading", { name: "Personal information" }),
+  ).toBeVisible();
+  await page.goto(route);
+  await page.getByRole("button", { name: "View seats" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /A1.*Available/ }).click();
+  await dialog
+    .getByRole("button", {
+      name: "Select boarding & dropping points",
+      exact: true,
+    })
+    .click();
+  await dialog.getByRole("radio", { name: /Railway Station/ }).check();
+  await dialog.getByRole("radio", { name: /Dadar/ }).check();
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await dialog
+    .getByRole("combobox", { name: "Saved passenger for A1" })
+    .selectOption({ label: "Asha Rao" });
+  await dialog.getByRole("button", { name: "Continue booking" }).click();
+
+  await dialog.getByText("Scan & Pay via UPI QR Code").click();
+  const qrRequest = page.waitForResponse((r) =>
+    r.url().endsWith("/payments/qr"),
+  );
+  await dialog.getByRole("button", { name: /^Pay ₹499\.5/i }).click();
+  expect((await qrRequest).status()).toBe(201);
+
+  const qrImg = page.getByRole("img", { name: /UPI QR Code for ₹499\.5/i });
+  await expect(qrImg).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /Save QR/i }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: /I've paid — Check status/i }).click();
+  await expect(page).toHaveURL(/\/bookings\/[a-f0-9-]+\?live=1$/i);
+  await expect(page.getByText("PNR ABC", { exact: true })).toBeVisible();
+});

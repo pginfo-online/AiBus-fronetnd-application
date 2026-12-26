@@ -56,7 +56,9 @@ import {
   clearPendingPayment,
   openCashfreeCheckout,
   preloadCashfreeSdk,
+  requestDynamicUpiQr,
 } from "./cashfree";
+import { UpiQrPaymentModal, type UpiQrTarget } from "./upi-qr-modal";
 import { CheckoutForm, type ContactData } from "./checkout-form";
 import {
   createCheckoutSessionForHold,
@@ -106,6 +108,7 @@ export default function SeatDialog({
   const [hold, setHold] = useState<HoldReservation | null>(null);
   const [holdBusy, setHoldBusy] = useState(false);
   const [order, setOrder] = useState<Order>();
+  const [qrTarget, setQrTarget] = useState<UpiQrTarget | null>(null);
   const [payment, setPayment] = useState<PaymentPhase>("idle");
   const [paymentFailureReason, setPaymentFailureReason] = useState<string>("");
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -472,6 +475,54 @@ export default function SeatDialog({
     }
   }
 
+  async function launchQr(current: Order) {
+    if (!current.paymentIntent) {
+      await launch(current, "_modal");
+      return;
+    }
+    if (isHoldExpired(current.expiresAt)) {
+      clearPendingPayment(current.paymentIntent.merchantTxnId);
+      setPayment("expired");
+      setError(
+        new Error(
+          "The seat hold has expired. Please start a new seat selection.",
+        ),
+      );
+      return;
+    }
+    setPaymentFailureReason("");
+    setPayment("starting");
+    setError(undefined);
+    try {
+      const qr = await requestDynamicUpiQr({
+        kind: "booking",
+        bookingId: current.booking.id,
+        merchantTxnId: current.paymentIntent.merchantTxnId,
+        gatewayOrderId: current.paymentIntent.gatewayOrderId,
+      });
+      setQrTarget({
+        kind: "booking",
+        title: t("Scan & Pay via UPI QR", "UPI QR से स्कैन और भुगतान करें"),
+        subtitle: `${trip.from} → ${trip.to} · ${bus.CompanyName}`,
+        qrCode: qr.qrCode,
+        amount: qr.amount,
+        merchantTxnId: qr.merchantTxnId,
+        gatewayOrderId: qr.gatewayOrderId,
+        bookingId: current.booking.id,
+        expiresAt: qr.expiresAt ?? current.expiresAt,
+      });
+      setPayment("gateway");
+    } catch (err) {
+      setError(err);
+      setPaymentFailureReason(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not generate UPI QR code. Try Cashfree checkout instead.",
+      );
+      setPayment("failed");
+    }
+  }
+
   // Step 2 ("Continue booking") -> POST /holds -> opens Step 3 (Payments Screen)
   async function reserveAndProceedToPayment(data: ContactData) {
     if (
@@ -555,6 +606,7 @@ export default function SeatDialog({
   // Step 3 (Payments Screen "Pay ₹...") -> POST /bookings/checkout-session -> Cashfree
   async function executePaymentCheckout(opts: {
     paymentMode: PaymentMode;
+    upiFlow?: "intent" | "collect" | "qr";
     couponCode: string;
     useWallet: boolean;
     expectedPayable: number;
@@ -571,6 +623,10 @@ export default function SeatDialog({
       return;
     }
     if (order) {
+      if (opts.upiFlow === "qr") {
+        await launchQr(order);
+        return;
+      }
       await launch(order, "_modal");
       return;
     }
@@ -613,7 +669,11 @@ export default function SeatDialog({
         },
       );
       setOrder(current);
-      await launch(current, "_modal");
+      if (opts.upiFlow === "qr" && opts.expectedPayable > 0 && current.paymentIntent) {
+        await launchQr(current);
+      } else {
+        await launch(current, "_modal");
+      }
     } catch (err) {
       const unknown = err instanceof ApiError && err.uncertain;
       if (err instanceof ApiError && err.status === 401) {
@@ -632,6 +692,7 @@ export default function SeatDialog({
 
   function resetExpiredSeatSelection() {
     setOrder(undefined);
+    setQrTarget(null);
     setHold(null);
     setPayment("idle");
     setError(undefined);
@@ -1109,6 +1170,7 @@ export default function SeatDialog({
                 holdSecondsLeft={holdSecondsLeft}
                 onBackToPassengers={() => move(2)}
                 onPayWithMode={executePaymentCheckout}
+                onStartQr={order ? () => launchQr(order) : undefined}
                 onRetryOrder={(target = "_modal") => {
                   if (!order) return Promise.resolve();
                   setError(undefined);
@@ -1118,6 +1180,36 @@ export default function SeatDialog({
                   order ? verifyOrder(order, false) : Promise.resolve()
                 }
                 onResetExpired={resetExpiredSeatSelection}
+              />
+              <UpiQrPaymentModal
+                target={qrTarget}
+                onClose={() => {
+                  setQrTarget(null);
+                  if (order) {
+                    void verifyOrder(order, true);
+                  }
+                }}
+                onVerified={() => {
+                  clearPendingPayment(order?.paymentIntent?.merchantTxnId);
+                  setQrTarget(null);
+                  setPayment("check");
+                  if (order) {
+                    router.push("/bookings/" + order.booking.id + "?live=1");
+                  }
+                }}
+                onFallbackCheckout={
+                  order
+                    ? () => {
+                        setQrTarget(null);
+                        void launch(order, "_modal");
+                      }
+                    : undefined
+                }
+                onExpired={() => {
+                  clearPendingPayment(order?.paymentIntent?.merchantTxnId);
+                  setQrTarget(null);
+                  setPayment("expired");
+                }}
               />
             </>
           ) : (

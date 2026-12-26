@@ -13,11 +13,11 @@ const privateGet = new RegExp(
 );
 
 const optionalGet = new RegExp(
-  `^(payments/options|tickets/booking/${id}/pdf)$`,
+  `^(payments/(?:options|qr/static)|tickets/booking/${id}/pdf)$`,
 );
 
 const privatePost = new RegExp(
-  `^(holds|bookings(?:/checkout-session)?|payments/(?:intent|verify|resume)|users/(?:passengers|wallet/topup/(?:intent|verify))|cancellations/(?:${id}|bulk(?:/check)?)|support/tickets/${id}/reply)$`,
+  `^(holds|bookings(?:/checkout-session)?|payments/(?:intent|verify|resume|qr)|users/(?:passengers|wallet/topup/(?:intent|verify))|cancellations/(?:${id}|bulk(?:/check)?)|support/tickets/${id}/reply)$`,
 );
 
 const privatePatch = new RegExp(`^users/(?:profile|passengers/${id})$`);

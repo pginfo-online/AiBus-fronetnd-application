@@ -15,6 +15,7 @@ import {
   Headphones,
   Mail,
   MessageSquare,
+  QrCode,
   ReceiptText,
   RefreshCw,
   Share2,
@@ -32,8 +33,13 @@ import {
   openCashfreeCheckout,
   preloadCashfreeSdk,
   readPendingPayment,
+  requestDynamicUpiQr,
   verifyBookingPayment,
 } from "@/src/features/cashfree";
+import {
+  UpiQrPaymentModal,
+  type UpiQrTarget,
+} from "@/src/features/upi-qr-modal";
 import {
   createBookingPaymentIntent,
   resumePaymentIntent,
@@ -89,6 +95,8 @@ export function BookingDetail({ id }: { id: string }) {
   const [customEmailOpen, setCustomEmailOpen] = useState(false);
   const [recipientEmail, setRecipientEmail] = useState("");
   const [resumeBusy, setResumeBusy] = useState(false);
+  const [qrBusy, setQrBusy] = useState(false);
+  const [qrTarget, setQrTarget] = useState<UpiQrTarget | null>(null);
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [paymentActionError, setPaymentActionError] = useState<unknown>();
@@ -471,6 +479,45 @@ export function BookingDetail({ id }: { id: string }) {
     }
   }
 
+  async function startQrPayment(mode: "held" | "resume") {
+    setQrBusy(true);
+    setPaymentActionError(undefined);
+    try {
+      const qr = await requestDynamicUpiQr({
+        kind: "booking",
+        bookingId: trip.id,
+        ...(mode === "resume" && pendingCashfree?.gatewayOrderId
+          ? {
+              merchantTxnId: pendingCashfree.gatewayOrderId,
+              gatewayOrderId: pendingCashfree.gatewayOrderId,
+            }
+          : {}),
+      });
+      setQrTarget({
+        kind: "booking",
+        title: t("Scan & Pay via UPI QR", "UPI QR से स्कैन और भुगतान करें"),
+        subtitle: `${trip.fromCityName} → ${trip.toCityName} · ${trip.operatorName}`,
+        qrCode: qr.qrCode,
+        amount: qr.amount,
+        merchantTxnId: qr.merchantTxnId,
+        gatewayOrderId: qr.gatewayOrderId,
+        bookingId: trip.id,
+        expiresAt: qr.expiresAt,
+      });
+    } catch (error) {
+      setPaymentActionError(error);
+      showToast(
+        error instanceof Error
+          ? error.message
+          : t("Could not generate UPI QR.", "UPI QR कोड नहीं बन सका।"),
+        "info",
+      );
+      void query.refetch();
+    } finally {
+      setQrBusy(false);
+    }
+  }
+
   async function resendEmail(customTarget?: string) {
     setEmailBusy(true);
     try {
@@ -824,8 +871,19 @@ export function BookingDetail({ id }: { id: string }) {
               <div className="ab-resume-actions">
                 <button
                   type="button"
+                  className="button secondary pill-btn"
+                  disabled={resumeBusy || qrBusy || verifyBusy || query.isFetching}
+                  onClick={() => void startQrPayment("held")}
+                >
+                  <QrCode size={16} aria-hidden />
+                  {qrBusy
+                    ? t("Generating QR…", "QR बन रहा है…")
+                    : t("Pay via UPI QR", "UPI QR से भुगतान करें")}
+                </button>
+                <button
+                  type="button"
                   className="button primary pill-btn"
-                  disabled={resumeBusy || verifyBusy || query.isFetching}
+                  disabled={resumeBusy || qrBusy || verifyBusy || query.isFetching}
                   onClick={() => void startHeldPayment()}
                 >
                   <ShieldCheck size={16} aria-hidden />
@@ -864,7 +922,7 @@ export function BookingDetail({ id }: { id: string }) {
                 <button
                   type="button"
                   className="button secondary pill-btn"
-                  disabled={verifyBusy || resumeBusy}
+                  disabled={verifyBusy || resumeBusy || qrBusy}
                   onClick={() => void checkPaymentStatusNow()}
                 >
                   <Clock size={15} aria-hidden />
@@ -874,8 +932,19 @@ export function BookingDetail({ id }: { id: string }) {
                 </button>
                 <button
                   type="button"
+                  className="button secondary pill-btn"
+                  disabled={resumeBusy || qrBusy || verifyBusy || query.isFetching}
+                  onClick={() => void startQrPayment("resume")}
+                >
+                  <QrCode size={16} aria-hidden />
+                  {qrBusy
+                    ? t("Loading QR…", "QR लोड हो रहा है…")
+                    : t("Pay via UPI QR", "UPI QR से भुगतान करें")}
+                </button>
+                <button
+                  type="button"
                   className="button primary pill-btn"
-                  disabled={resumeBusy || verifyBusy || query.isFetching}
+                  disabled={resumeBusy || qrBusy || verifyBusy || query.isFetching}
                   onClick={() => void resumePayment()}
                 >
                   <ShieldCheck size={16} aria-hidden />
@@ -1332,6 +1401,37 @@ export function BookingDetail({ id }: { id: string }) {
           )}
         </div>
       </div>
+      <UpiQrPaymentModal
+        target={qrTarget}
+        onClose={() => {
+          setQrTarget(null);
+          void query.refetch();
+        }}
+        onVerified={() => {
+          setQrTarget(null);
+          showToast(
+            t(
+              "UPI payment received! Issuing your ticket…",
+              "UPI भुगतान प्राप्त! आपका टिकट जारी हो रहा है…",
+            ),
+            "success",
+          );
+          void client.invalidateQueries({ queryKey: ["session", "bookings"] });
+          void query.refetch();
+        }}
+        onFallbackCheckout={() => {
+          setQrTarget(null);
+          if (canResumePayment) {
+            void resumePayment();
+          } else {
+            void startHeldPayment();
+          }
+        }}
+        onExpired={() => {
+          setQrTarget(null);
+          void query.refetch();
+        }}
+      />
     </PullToRefresh>
   );
 }

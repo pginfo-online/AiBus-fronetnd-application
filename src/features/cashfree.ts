@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import { api, ApiError } from "@/src/api/client";
 import {
+  dynamicQrResponse,
   verifyPaymentResult,
   walletSummary,
   type cashfreePaymentIntent,
@@ -37,10 +38,28 @@ type CashfreeCheckoutResult = {
   paymentDetails?: { paymentMessage?: string };
 };
 
+export type CashfreeUpiQrComponent = {
+  mount: (selectorOrElement: string | HTMLElement) => void;
+  unmount?: () => void;
+  destroy?: () => void;
+  isComplete?: () => boolean;
+  on?: (event: "ready" | "loaderror" | "change", cb: (ev?: unknown) => void) => void;
+};
+
 type CashfreeSdkInstance = {
   checkout: (options: {
     paymentSessionId: string;
     redirectTarget?: "_modal" | "_self" | "_blank" | "_top" | HTMLElement;
+  }) => Promise<CashfreeCheckoutResult>;
+  create?: (
+    component: "upiQr",
+    options?: { values?: { size?: string } },
+  ) => CashfreeUpiQrComponent;
+  pay?: (options: {
+    paymentMethod: CashfreeUpiQrComponent;
+    paymentSessionId: string;
+    returnUrl?: string;
+    savePaymentInstrument?: boolean;
   }) => Promise<CashfreeCheckoutResult>;
 };
 
@@ -500,4 +519,60 @@ export async function verifyWalletTopupWithRetry(
     }
   }
   throw new CashfreeError("Wallet top-up verification timed out.");
+}
+
+export function detectCashfreeClientHints(): {
+  clientDevice: "desktop" | "mobile";
+  clientOs?: string;
+  clientBrowser?: string;
+} {
+  if (typeof navigator === "undefined") {
+    return { clientDevice: "desktop" };
+  }
+  const ua = navigator.userAgent || "";
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  let clientOs: string | undefined;
+  if (/Android/i.test(ua)) clientOs = "Android";
+  else if (/iPhone|iPad|iPod/i.test(ua)) clientOs = "iOS";
+  else if (/Mac OS X|Macintosh/i.test(ua)) clientOs = "macOS";
+  else if (/Windows/i.test(ua)) clientOs = "Windows";
+  else if (/Linux/i.test(ua)) clientOs = "Linux";
+
+  let clientBrowser: string | undefined;
+  if (/Edg\//i.test(ua)) clientBrowser = "Edge";
+  else if (/Chrome\//i.test(ua)) clientBrowser = "Chrome";
+  else if (/Firefox\//i.test(ua)) clientBrowser = "Firefox";
+  else if (/Safari\//i.test(ua)) clientBrowser = "Safari";
+
+  return {
+    clientDevice: isMobile ? "mobile" : "desktop",
+    clientOs,
+    clientBrowser,
+  };
+}
+
+export async function requestDynamicUpiQr(params: {
+  kind: "booking" | "wallet";
+  bookingId?: string;
+  merchantTxnId?: string;
+  gatewayOrderId?: string;
+}): Promise<z.infer<typeof dynamicQrResponse>> {
+  const hints = detectCashfreeClientHints();
+  const qr = await api("payments/qr", dynamicQrResponse, {
+    method: "POST",
+    session: true,
+    body: {
+      ...params,
+      ...hints,
+    },
+  });
+  savePendingPayment({
+    kind: qr.kind,
+    bookingId: qr.bookingId ?? params.bookingId,
+    merchantTxnId: qr.merchantTxnId,
+    gatewayOrderId: qr.gatewayOrderId,
+    amount: qr.amount,
+    createdAt: Date.now(),
+  });
+  return qr;
 }

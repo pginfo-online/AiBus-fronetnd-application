@@ -1,12 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import nextConfig from "../next.config";
 import { backendUrl, operation } from "@/src/api/operations";
-import { checkout, hold, walletTopupIntent } from "@/src/api/contracts";
+import {
+  checkout,
+  dynamicQrResponse,
+  hold,
+  walletTopupIntent,
+} from "@/src/api/contracts";
 import {
   CashfreeError,
   clearPendingPayment,
   listRecentPendingPayments,
   readPendingPayment,
+  requestDynamicUpiQr,
   resolveHostedCheckoutUrl,
   savePendingPayment,
   verifyBookingPayment,
@@ -33,6 +39,8 @@ describe("API trust boundary", () => {
     expect(operation("POST", "auth/register")).toBe("session");
     expect(operation("POST", "bookings/checkout-session")).toBe("private");
     expect(operation("POST", "payments/resume")).toBe("private");
+    expect(operation("POST", "payments/qr")).toBe("private");
+    expect(operation("GET", "payments/qr/static")).toBe("optional");
     expect(operation("GET", "users/wallet")).toBe("private");
     expect(
       operation(
@@ -277,6 +285,45 @@ describe("Cashfree helpers and CSP", () => {
     expect(
       resolveHostedCheckoutUrl("https://evil.example.com"),
     ).toBeUndefined();
+  });
+
+  it("validates and tracks dynamic Cashfree UPI QR responses", async () => {
+    vi.stubGlobal("window", {
+      sessionStorage: memoryStorage(),
+      localStorage: memoryStorage(),
+    });
+    const sampleQr = {
+      kind: "booking",
+      gateway: "CASHFREE",
+      bookingId: "b1",
+      merchantTxnId: "ord_qr_1",
+      gatewayOrderId: "ord_qr_1",
+      cfPaymentId: "cf_1",
+      qrCode: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAY=",
+      channel: "qrcode",
+      amount: 499.5,
+      currency: "INR",
+    };
+    expect(dynamicQrResponse.safeParse(sampleQr).success).toBe(true);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ success: true, data: sampleQr }), {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    const qr = await requestDynamicUpiQr({
+      kind: "booking",
+      bookingId: "b1",
+      merchantTxnId: "ord_qr_1",
+      gatewayOrderId: "ord_qr_1",
+    });
+    expect(qr.qrCode).toContain("data:image/png;base64,");
+    expect(readPendingPayment("ord_qr_1")?.merchantTxnId).toBe("ord_qr_1");
+    clearPendingPayment("ord_qr_1");
   });
 });
 

@@ -80,6 +80,7 @@ export function PaymentScreen({
   holdSecondsLeft,
   onBackToPassengers,
   onPayWithMode,
+  onStartQr,
   onRetryOrder,
   onVerifyOrder,
   onResetExpired,
@@ -101,10 +102,12 @@ export function PaymentScreen({
   onBackToPassengers: () => void;
   onPayWithMode: (opts: {
     paymentMode: PaymentMode;
+    upiFlow?: "intent" | "collect" | "qr";
     couponCode: string;
     useWallet: boolean;
     expectedPayable: number;
   }) => Promise<void>;
+  onStartQr?: () => Promise<void>;
   onRetryOrder: (target?: "_modal" | "_self") => Promise<void>;
   onVerifyOrder: () => Promise<unknown>;
   onResetExpired: () => void;
@@ -122,9 +125,9 @@ export function PaymentScreen({
   const [couponError, setCouponError] = useState<string | null>(null);
   const [useWallet, setUseWallet] = useState(false);
   const [selectedMode, setSelectedMode] = useState<PaymentMode>("UPI");
-  const [selectedUpiFlow, setSelectedUpiFlow] = useState<"intent" | "collect">(
-    "intent",
-  );
+  const [selectedUpiFlow, setSelectedUpiFlow] = useState<
+    "intent" | "collect" | "qr"
+  >("intent");
 
   // Authoritative breakdown WITH applicable taxes — displayed ONLY here at final stage!
   const baseFare =
@@ -235,11 +238,16 @@ export function PaymentScreen({
     if (busy || uncertain || isExpired) return;
     const mode = modeOverride ?? selectedMode;
     if (order) {
+      if (mode === "UPI" && selectedUpiFlow === "qr" && onStartQr) {
+        void onStartQr();
+        return;
+      }
       void onRetryOrder("_modal");
       return;
     }
     void onPayWithMode({
       paymentMode: payable === 0 ? "ALL" : mode,
+      upiFlow: mode === "UPI" ? selectedUpiFlow : undefined,
       couponCode: appliedCoupon?.code ?? "",
       useWallet,
       expectedPayable: afterCoupon,
@@ -621,6 +629,16 @@ export function PaymentScreen({
                         >
                           {t("Check payment status", "भुगतान स्थिति जांचें")}
                         </button>
+                        {onStartQr && (
+                          <button
+                            type="button"
+                            className="button secondary pill-btn"
+                            disabled={isExpired}
+                            onClick={() => void onStartQr()}
+                          >
+                            {t("Show UPI QR Code", "UPI QR कोड दिखाएँ")}
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
@@ -789,6 +807,43 @@ export function PaymentScreen({
                           onChange={() => {
                             setSelectedMode("UPI");
                             setSelectedUpiFlow("collect");
+                          }}
+                        />
+                      </label>
+                      <label
+                        className={
+                          selectedMode === "UPI" && selectedUpiFlow === "qr"
+                            ? "rbp-method-row active"
+                            : "rbp-method-row"
+                        }
+                      >
+                        <span className="rbp-method-icon">
+                          <QrCode size={18} aria-hidden />
+                        </span>
+                        <span className="rbp-method-copy">
+                          <strong>
+                            {t(
+                              "Scan & Pay via UPI QR Code",
+                              "UPI QR कोड से स्कैन और भुगतान",
+                            )}
+                          </strong>
+                          <small className="muted">
+                            {t(
+                              "Scan with GPay, PhonePe, Paytm or any UPI app",
+                              "GPay, PhonePe, Paytm या किसी भी UPI ऐप से स्कैन करें",
+                            )}
+                          </small>
+                        </span>
+                        <input
+                          type="radio"
+                          name="pay-method"
+                          checked={
+                            selectedMode === "UPI" && selectedUpiFlow === "qr"
+                          }
+                          disabled={busy}
+                          onChange={() => {
+                            setSelectedMode("UPI");
+                            setSelectedUpiFlow("qr");
                           }}
                         />
                       </label>

@@ -371,6 +371,32 @@ createServer(async (req, res) => {
       },
     });
   }
+  if (path === "/payments/qr/static") {
+    return reply({ configured: false, qrCodes: [] });
+  }
+  if (path === "/payments/qr") {
+    const isWallet = body.kind === "wallet";
+    return reply(
+      {
+        kind: isWallet ? "wallet" : "booking",
+        gateway: "CASHFREE",
+        bookingId: isWallet ? undefined : body.bookingId || checkoutBookingId,
+        merchantTxnId: isWallet
+          ? body.merchantTxnId || "WTOPUP-550e8400-e29b-41d4-a716-446655440000"
+          : body.merchantTxnId || "fixture-txn",
+        gatewayOrderId: isWallet
+          ? body.merchantTxnId || "WTOPUP-550e8400-e29b-41d4-a716-446655440000"
+          : body.gatewayOrderId || "cf_order_fixture",
+        cfPaymentId: "99887766",
+        qrCode:
+          "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        channel: "qrcode",
+        amount: isWallet ? 400 : 499.5,
+        currency: "INR",
+      },
+      201,
+    );
+  }
   if (path === "/payments/verify") {
     const validTarget =
       body.bookingId === bookingId || body.bookingId === checkoutBookingId;

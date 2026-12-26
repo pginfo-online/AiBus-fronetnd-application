@@ -15,6 +15,7 @@ import {
   Moon,
   Percent,
   Plus,
+  QrCode,
   Search,
   ShieldCheck,
   Sun,
@@ -41,9 +42,11 @@ import {
   openCashfreeCheckout,
   preloadCashfreeSdk,
   readPendingPayment,
+  requestDynamicUpiQr,
   verifyWalletTopupWithRetry,
   type PendingPaymentContext,
 } from "./cashfree";
+import { UpiQrPaymentModal, type UpiQrTarget } from "./upi-qr-modal";
 import { usePassengers } from "./checkout-form";
 import { fare, INDIAN_STATES } from "./journey";
 
@@ -665,6 +668,7 @@ function WalletSection() {
   const [amount, setAmount] = useState("500");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [qrTarget, setQrTarget] = useState<UpiQrTarget | null>(null);
   const [error, setError] = useState<unknown>();
   const [pendingTopup, setPendingTopup] =
     useState<PendingPaymentContext | null>(null);
@@ -736,6 +740,53 @@ function WalletSection() {
     } finally {
       setBusy(false);
       setStatusMsg(null);
+    }
+  }
+
+  async function addMoneyViaQr() {
+    const num = Number(amount);
+    if (!Number.isFinite(num) || num < 10 || num > 50000) {
+      showToast(
+        t(
+          "Enter an amount between ₹10 and ₹50,000",
+          "₹10 से ₹50,000 के बीच राशि दर्ज करें",
+        ),
+        "info",
+      );
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    setStatusMsg(t("Generating UPI QR code…", "UPI QR कोड बन रहा है…"));
+    try {
+      const intent = await api("users/wallet/topup/intent", walletTopupIntent, {
+        method: "POST",
+        session: true,
+        key: crypto.randomUUID(),
+        body: { amount: num },
+      });
+      const qr = await requestDynamicUpiQr({
+        kind: "wallet",
+        merchantTxnId: intent.merchantTxnId,
+      });
+      setQrTarget({
+        kind: "wallet",
+        title: t("Add Money via UPI QR", "UPI QR से वॉलेट में पैसे जोड़ें"),
+        subtitle: t(
+          "Scan to credit your AiBus Wallet instantly.",
+          "अपने AiBus वॉलेट में तुरंत पैसे जोड़ने के लिए स्कैन करें।",
+        ),
+        qrCode: qr.qrCode,
+        amount: qr.amount,
+        merchantTxnId: qr.merchantTxnId,
+        gatewayOrderId: qr.gatewayOrderId,
+      });
+      setStatusMsg(null);
+    } catch (err) {
+      setError(err);
+      setStatusMsg(null);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -918,7 +969,44 @@ function WalletSection() {
               ? t("Processing…", "प्रोसेस हो रहा है…")
               : t("Add via Cashfree", "Cashfree से जोड़ें")}
           </button>
+          <button
+            type="button"
+            className="button secondary pill-btn"
+            disabled={busy}
+            onClick={() => void addMoneyViaQr()}
+          >
+            <QrCode size={16} aria-hidden />
+            {t("Add via UPI QR", "UPI QR से जोड़ें")}
+          </button>
         </form>
+        <UpiQrPaymentModal
+          target={qrTarget}
+          onClose={() => {
+            const current = qrTarget;
+            setQrTarget(null);
+            if (current) {
+              const saved = readPendingPayment(current.merchantTxnId);
+              if (saved?.kind === "wallet") setPendingTopup(saved);
+            }
+          }}
+          onVerified={async () => {
+            const current = qrTarget;
+            setQrTarget(null);
+            if (current) {
+              clearPendingPayment(current.merchantTxnId);
+            }
+            setPendingTopup(null);
+            await client.invalidateQueries({ queryKey: ["session"] });
+            showToast(
+              current
+                ? t(
+                    `Added ${fare(current.amount)} to AiBus Wallet`,
+                    `वॉलेट में ${fare(current.amount)} जोड़े गए`,
+                  )
+                : t("Wallet top-up confirmed", "वॉलेट टॉप-अप की पुष्टि हो गई"),
+            );
+          }}
+        />
       </div>
 
       {pendingTopup && !busy && (

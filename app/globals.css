@@ -11897,3 +11897,122 @@ textarea:focus {
     padding-right: 14px;
   }
 }
+
+.ab-qr-overlay {
+  z-index: 74;
+}
+
+.ab-qr-dialog {
+  width: min(440px, 94vw);
+  max-height: 92dvh;
+  overflow-y: auto;
+  padding: 20px;
+  z-index: 75;
+}
+
+.ab-qr-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ab-qr-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.ab-qr-amount-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.ab-qr-amount-row > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ab-qr-amount {
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.ab-qr-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(214, 57, 65, 0.1);
+  color: var(--brand);
+  font-weight: 700;
+  font-size: 0.84rem;
+}
+
+.ab-qr-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #111827;
+}
+
+.ab-qr-image {
+  width: 220px;
+  height: 220px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.ab-qr-apps-caption {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+  letter-spacing: 0.01em;
+}
+
+.ab-qr-live-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.ab-qr-meta-row {
+  display: flex;
+  justify-content: center;
+}
+
+.ab-qr-meta-row small {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ab-qr-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ab-qr-actions .button {
+  width: 100%;
+  justify-content: center;
+}
