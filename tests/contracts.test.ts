@@ -31,6 +31,12 @@ describe("API trust boundary", () => {
     expect(operation("POST", "bookings/checkout-session")).toBe("private");
     expect(operation("POST", "payments/resume")).toBe("private");
     expect(operation("GET", "users/wallet")).toBe("private");
+    expect(
+      operation(
+        "GET",
+        "tickets/booking/4cd236a9-501d-4b7a-b0df-ec92af0159a2/pdf",
+      ),
+    ).toBe("optional");
     expect(operation("POST", "coupons/validate")).toBe("optional");
     expect(
       operation(
@@ -219,10 +225,13 @@ describe("Cashfree helpers and CSP", () => {
       .fn()
       .mockRejectedValueOnce(new TypeError("network down"))
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ success: false, error: { code: "BAD_GATEWAY" } }), {
-          status: 502,
-          headers: { "Content-Type": "application/json" },
-        }),
+        new Response(
+          JSON.stringify({ success: false, error: { code: "BAD_GATEWAY" } }),
+          {
+            status: 502,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
       )
       .mockResolvedValueOnce(
         new Response(

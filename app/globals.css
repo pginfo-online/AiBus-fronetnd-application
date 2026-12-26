@@ -8261,7 +8261,7 @@ textarea:focus {
 .ab-synced-chip {
   font-size: 0.78rem;
   font-weight: 600;
-  opacity: 0.85;
+  opacity: 1;
 }
 
 /* Calendar RedBus Enhancements */
@@ -9326,8 +9326,14 @@ textarea:focus {
     grid-template-columns: 1fr;
     gap: 0;
   }
-  .rb-search-fields-group .rb-route-group > .rb-field-wrap:first-child .rb-input-box,
-  .rb-search-fields-group .rb-route-group > .rb-field-wrap:nth-of-type(2) .rb-input-box {
+  .rb-search-fields-group
+    .rb-route-group
+    > .rb-field-wrap:first-child
+    .rb-input-box,
+  .rb-search-fields-group
+    .rb-route-group
+    > .rb-field-wrap:nth-of-type(2)
+    .rb-input-box {
     border-bottom: 1px solid var(--border);
   }
   .rb-search-fields-group .field-error {
@@ -9421,5 +9427,1082 @@ textarea:focus {
   }
   .rb-field-wrap.mobile-open .suggestion {
     min-height: 50px;
+  }
+}
+
+/* =========================================================
+   RedBus My Bookings, Ticket Details & Manage Ticket Module
+   ========================================================= */
+
+.rbb-page-host {
+  min-height: 68vh;
+  background: var(--bg);
+}
+
+/* Status Pills — Full Coverage Across All 17 Booking Lifecycle States */
+.status-pill[data-tone="success"] {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.status-pill[data-tone="danger"] {
+  background: var(--error-bg);
+  color: var(--danger);
+}
+.status-pill[data-tone="warning"] {
+  background: var(--gold-bg);
+  color: var(--gold-text);
+}
+.status-pill[data-tone="info"] {
+  background: var(--men-bg);
+  color: var(--men);
+}
+.status-pill[data-tone="neutral"] {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+/* Desktop 2-Column Account + Bookings Shell */
+.rbb-shell {
+  width: min(1240px, calc(100% - 32px));
+  margin-inline: auto;
+  padding-block: 24px 56px;
+}
+.rbb-layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.rbb-sidebar-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 18px;
+  display: grid;
+  gap: 16px;
+  box-shadow: var(--shadow-sm);
+  position: sticky;
+  top: 84px;
+}
+.rbb-user-link {
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 0.15s ease;
+}
+.rbb-user-link:hover {
+  background: var(--border);
+}
+.rbb-user-meta {
+  flex: 1;
+  min-width: 0;
+}
+.rbb-user-meta strong,
+.rbb-user-meta small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rbb-main {
+  min-width: 0;
+}
+
+.rbb-bookings-root {
+  display: grid;
+  gap: 18px;
+  padding-block: 0 32px;
+  min-height: 55vh;
+  align-content: start;
+}
+
+/* Mobile App Sub-Topbar */
+.rbb-mobile-topbar {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.rbb-mobile-back {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  text-decoration: none;
+  flex-shrink: 0;
+}
+.rbb-mobile-back:hover {
+  background: var(--surface-2);
+}
+.rbb-mobile-title-wrap {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  line-height: 1.25;
+}
+.rbb-mobile-title {
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+/* Desktop Header Strip Card (RedBus myTripsHeaderSection) */
+.rbb-head-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 22px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+.rbb-head-left {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rbb-head-left .rbb-mobile-back {
+  display: none;
+}
+.rbb-head-titles {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.rbb-head-titles h1 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.rbb-head-meta {
+  display: grid;
+  gap: 2px;
+}
+.rbb-head-meta p {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.rbb-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rbb-sections-stack {
+  display: grid;
+  gap: 22px;
+}
+
+/* Upcoming Empty State Card (RedBus NoTrips) */
+.rbb-upcoming-empty {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 32px 20px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  justify-content: center;
+}
+.rbb-upcoming-empty-inner {
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+.rbb-upcoming-empty-inner p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text);
+  line-height: 1.45;
+}
+.rbb-empty-illus {
+  display: block;
+  color: var(--text);
+}
+
+/* RedBus Blush Pill CTA (Book now / 24x7 Care) */
+.rbb-blush-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  min-width: 210px;
+  padding: 8px 22px;
+  border-radius: 999px;
+  background: var(--blush);
+  color: #1d1d1d;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-decoration: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    transform 0.12s ease;
+}
+.rbb-blush-cta:hover {
+  background: #fcc9c3;
+}
+.rbb-blush-cta:active {
+  transform: translateY(1px);
+}
+:root[data-theme="dark"] .rbb-blush-cta {
+  background: var(--brand-soft);
+  border-color: rgba(238, 82, 90, 0.45);
+  color: #ffe4e6;
+}
+:root[data-theme="dark"] .rbb-blush-cta:hover {
+  background: #51252d;
+}
+
+.rbb-sky-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Past Bookings Card & Rows (RedBus pastContent) */
+.rbb-past-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+}
+.rbb-past-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 8px;
+}
+.rbb-past-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+.rbb-filter-trigger {
+  position: relative;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.rbb-filter-trigger:hover {
+  background: var(--surface-2);
+}
+.rbb-filter-trigger.active {
+  background: var(--blush);
+  border-color: var(--brand);
+  color: #1d1d1d;
+}
+:root[data-theme="dark"] .rbb-filter-trigger.active {
+  background: var(--brand-soft);
+  color: #ffe4e6;
+}
+.rbb-filter-dot {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--brand-solid);
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* RedBus 8px-radius Filter Chips */
+.rbb-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 18px 14px;
+  flex-wrap: wrap;
+}
+.rbb-chip {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease;
+}
+.rbb-chip:hover:not(.active) {
+  background: var(--surface-2);
+}
+.rbb-chip.active {
+  background: var(--blush);
+  border-color: var(--blush);
+  color: #1d1d1d;
+  font-weight: 700;
+}
+:root[data-theme="dark"] .rbb-chip.active {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: #ffe4e6;
+}
+
+.rbb-past-list {
+  display: grid;
+}
+.rbb-past-item {
+  border-top: 1px solid var(--border);
+}
+.rbb-past-link {
+  display: grid;
+  gap: 8px;
+  padding: 16px 18px;
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 0.14s ease;
+}
+.rbb-past-link:hover {
+  background: var(--surface-2);
+}
+.rbb-past-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rbb-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+.rbb-past-right-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.rbb-pax-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.rbb-past-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rbb-past-info {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.rbb-past-route {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.rbb-route-arrow {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.rbb-past-datetime,
+.rbb-past-service {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.rbb-past-fare-col {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.rbb-past-fare-col strong {
+  font-size: 1rem;
+  font-weight: 800;
+}
+.rbb-past-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.rbb-past-alert.tone-danger {
+  background: var(--error-bg);
+  color: var(--danger);
+}
+.rbb-past-alert.tone-warning {
+  background: var(--gold-bg);
+  color: var(--gold-text);
+}
+.rbb-past-alert.tone-success {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.rbb-past-alert.tone-info {
+  background: var(--men-bg);
+  color: var(--men);
+}
+.rbb-past-alert-cta {
+  text-decoration: underline;
+  font-weight: 800;
+  white-space: nowrap;
+  color: var(--text);
+}
+:root[data-theme="dark"] .rbb-past-alert-cta {
+  color: #ffffff;
+}
+.rbb-past-empty {
+  padding: 28px 18px;
+  text-align: center;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+}
+.rbb-empty-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* Filter Past Bookings Modal (Desktop centered / Mobile bottom-sheet) */
+.rbb-filter-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, calc(100vw - 24px));
+  max-height: 90dvh;
+  background: var(--surface);
+  border-radius: 18px;
+  box-shadow: var(--shadow-lg);
+  z-index: 75;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: popIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rbb-filter-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.rbb-filter-dialog-head h2 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+}
+.rbb-filter-dialog-body {
+  padding: 18px;
+  overflow-y: auto;
+  display: grid;
+  gap: 18px;
+}
+.rbb-filter-group {
+  display: grid;
+  gap: 10px;
+}
+.rbb-filter-group h3 {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 800;
+}
+.rbb-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rbb-filter-dialog-foot {
+  display: flex;
+  gap: 12px;
+  padding: 14px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.rbb-btn-outlined {
+  min-height: 46px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text);
+  font-weight: 700;
+  font-size: 0.95rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rbb-btn-outlined:hover {
+  background: var(--surface-2);
+}
+.rbb-btn-apply {
+  flex: 1;
+  min-height: 46px;
+}
+
+/* Signed-Out My Bookings Guest Card */
+.rbb-signed-out-wrap {
+  display: grid;
+  gap: 18px;
+}
+.rbb-guest-hero {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 8px;
+}
+.rbb-guest-hero h1 {
+  margin: 4px 0 0;
+  font-size: 1.28rem;
+  font-weight: 800;
+}
+.rbb-guest-hero p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+.rbb-guest-lookup-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.rbb-guest-lookup-card p {
+  margin: 3px 0 0;
+  font-size: 0.86rem;
+}
+
+/* =========================================================
+   RedBus busBuddy Ticket Details Page (/bookings/[id])
+   ========================================================= */
+.rbb-detail-page {
+  padding-block: 0 56px;
+}
+.rbb-detail-topbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 0;
+}
+.rbb-detail-topbar-inner {
+  width: min(1240px, calc(100% - 32px));
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rbb-detail-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.rbb-detail-title-group {
+  min-width: 0;
+}
+.rbb-detail-title-group h1 {
+  margin: 0;
+  font-size: clamp(1rem, 2vw, 1.25rem);
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rbb-detail-title-group small {
+  display: block;
+  font-size: 0.8rem;
+}
+.rbb-detail-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.rbb-detail-body {
+  padding-top: 20px;
+}
+.rbb-detail-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 410px);
+  gap: 22px;
+  align-items: start;
+}
+
+/* Matte Charcoal Boarding Pass Card */
+.rbb-pass {
+  border-radius: 18px;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.08);
+}
+.rbb-pass-dark {
+  background: linear-gradient(160deg, #24252a 0%, #31333b 100%) !important;
+  color: #ffffff;
+  padding: 18px 20px 20px;
+  gap: 14px;
+}
+.rbb-pass-top-bar {
+  background: rgba(255, 255, 255, 0.08);
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+.rbb-pass-timeline {
+  display: grid;
+  gap: 4px;
+}
+.rbb-pass-stop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rbb-pass-stop-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.rbb-pass-node {
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.rbb-pass-stop-left strong,
+.rbb-pass-stop-time strong {
+  display: block;
+  font-size: 1.22rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.rbb-pass-stop-left span,
+.rbb-pass-stop-time span {
+  display: block;
+  font-size: 0.84rem;
+  color: rgba(255, 255, 255, 0.78);
+}
+.rbb-pass-stop-time {
+  text-align: right;
+  flex-shrink: 0;
+}
+.rbb-pass-connector {
+  width: 2px;
+  height: 12px;
+  margin-left: 10px;
+  background: rgba(255, 255, 255, 0.25);
+}
+.rbb-pass-operator {
+  text-align: center;
+}
+.rbb-pass-operator strong {
+  display: block;
+  font-size: 1.04rem;
+  font-weight: 800;
+}
+.rbb-pass-operator p {
+  margin: 2px 0 0;
+  font-size: 0.84rem;
+}
+.rbb-seat-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: #363842;
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+.rbb-seat-pill.cancelled {
+  background: var(--error-bg);
+  color: var(--danger);
+  text-decoration: line-through;
+}
+.rbb-strike {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.rbb-pass-meta-rows {
+  display: grid;
+  gap: 8px;
+}
+.rbb-pass-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+.rbb-pass-meta-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ticket-dialog .rb-bp-divider::before,
+.ticket-dialog .rb-bp-divider::after {
+  background: var(--surface);
+}
+.rbb-ticket-overlay {
+  background: rgba(12, 14, 22, 0.72);
+}
+
+/* RedBus Underline Tabs in Detail View */
+.rbb-underline-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.rbb-underline-tabs::-webkit-scrollbar {
+  display: none;
+}
+.rbb-underline-tab {
+  position: relative;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 2.5px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 0.14s ease,
+    border-color 0.14s ease;
+}
+.rbb-underline-tab:hover:not(.active) {
+  color: var(--text);
+}
+.rbb-underline-tab.active {
+  color: var(--brand);
+  border-bottom-color: var(--brand);
+}
+
+/* Boarding & Dropping Cards */
+.rbb-stop-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rbb-stop-badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.rbb-stop-badge.pickup {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.rbb-stop-badge.dropoff {
+  background: var(--men-bg);
+  color: var(--men);
+}
+.rbb-stop-name {
+  font-size: 1.04rem;
+}
+.rbb-stop-detail {
+  margin: 0;
+  font-size: 0.88rem;
+}
+.rbb-reporting-note {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--gold-bg);
+  color: var(--gold-text);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+/* 24x7 Care Card (RedBus redBuddyCard pattern) */
+.rbb-care-widget {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 8px;
+}
+.rbb-care-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.rbb-care-cta {
+  width: 100%;
+  margin-top: 4px;
+}
+.rbb-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rbb-card-title-row h3 {
+  margin: 0;
+}
+
+/* =========================================================
+   RedBus Manage / Print / Cancel Ticket Page (/manage)
+   ========================================================= */
+.rbb-manage-root {
+  display: grid;
+  gap: 18px;
+}
+.rbb-manage-mode-bar {
+  display: flex;
+  justify-content: flex-start;
+}
+.rbb-manage-mode-bar .rbb-chip-row {
+  padding: 0;
+}
+.rbb-manage-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  max-width: 520px;
+  display: grid;
+  gap: 20px;
+}
+.rbb-manage-card-wide {
+  max-width: none;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 28px;
+  align-items: start;
+}
+.rbb-manage-head h1 {
+  margin: 0 0 4px;
+  font-size: 1.375rem;
+  font-weight: 800;
+}
+.rbb-manage-head p {
+  margin: 0;
+  font-size: 0.88rem;
+}
+.rbb-manage-submit {
+  min-height: 48px;
+}
+.rbb-manage-steps {
+  display: grid;
+  gap: 0;
+}
+.rbb-step-row {
+  padding-block: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.rbb-step-row:first-child {
+  padding-top: 4px;
+}
+.rbb-step-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+.rbb-gold-step {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.45rem;
+  font-weight: 900;
+  color: var(--gold-text);
+  flex-shrink: 0;
+}
+.rbb-manage-tips {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.rbb-found-card {
+  border-radius: 16px;
+}
+
+/* =========================================================
+   Responsive Breakpoints for RedBus My Bookings Module
+   ========================================================= */
+@media (max-width: 1050px) {
+  .rbb-shell {
+    width: 100%;
+    padding: 0 0 32px;
+  }
+  .rbb-layout {
+    grid-template-columns: 1fr;
+  }
+  .rbb-sidebar {
+    display: none;
+  }
+  .rbb-mobile-topbar {
+    display: flex;
+  }
+  .rbb-head-card {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    border-top: 0;
+    box-shadow: none;
+    padding: 8px 14px;
+    min-height: 56px;
+    flex-wrap: nowrap;
+  }
+  .rbb-head-left {
+    flex: 1 1 auto;
+    gap: 10px;
+  }
+  .rbb-head-left .rbb-mobile-back {
+    display: inline-flex;
+  }
+  .rbb-head-titles h1 {
+    font-size: 1.05rem;
+  }
+  .rbb-head-sub,
+  .rbb-head-lookup {
+    display: none;
+  }
+  .rbb-bookings-root {
+    padding-block: 0 28px;
+    gap: 14px;
+  }
+  .rbb-toolbar,
+  .rbb-sections-stack,
+  .rbb-signed-out-wrap > :not(.rbb-mobile-topbar),
+  .rbb-manage-mode-bar,
+  .rbb-manage-card,
+  .rbb-found-card,
+  .rbb-bookings-root > .rb-live-confirm-banner,
+  .rbb-bookings-root > .notice,
+  .rbb-bookings-root > .ab-refresh-banner,
+  .rbb-bookings-root > .ab-skel-grid,
+  .rbb-main > .stack {
+    width: min(1240px, calc(100% - 24px));
+    margin-inline: auto;
+  }
+  .rbb-manage-card {
+    max-width: none;
+  }
+  .rbb-detail-split {
+    grid-template-columns: 1fr;
+  }
+  .rbb-refresh-btn span {
+    display: none;
+  }
+  .rbb-refresh-btn {
+    padding: 0 10px;
+    min-width: 38px;
+  }
+  .rbb-manage-card-wide,
+  .rbb-manage-tips {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+}
+
+@media (max-width: 639px) {
+  .rbb-filter-dialog {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: none;
+    width: 100%;
+    max-width: none;
+    border-radius: 20px 20px 0 0;
+    animation: slideUpSheet 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .rbb-detail-topbar-inner {
+    width: calc(100% - 20px);
+  }
+  .rbb-past-link {
+    padding: 14px;
+  }
+  .rbb-past-head {
+    padding: 14px 14px 6px;
+  }
+  .rbb-chip-row {
+    padding: 6px 14px 12px;
+  }
+  .rbb-manage-card {
+    padding: 16px;
+  }
+  .rbb-pass-dark {
+    padding: 16px;
   }
 }

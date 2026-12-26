@@ -22,8 +22,14 @@ export default function ManagePage(props: {
   searchParams: Promise<{ mode?: string }>;
 }) {
   return (
-    <div className="wrap section">
-      <Suspense fallback={<Skeleton label="Loading manage booking" rows={2} />}>
+    <div className="rbb-page-host">
+      <Suspense
+        fallback={
+          <div className="wrap section">
+            <Skeleton label="Loading manage booking" rows={2} />
+          </div>
+        }
+      >
         <ManageWrapper searchParams={props.searchParams} />
       </Suspense>
     </div>

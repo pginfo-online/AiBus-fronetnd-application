@@ -1,14 +1,18 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { ensureRefreshedSession } from "@/src/api/client";
 
 export const TRANSITIONAL_BOOKING_STATUSES = new Set([
+  "INITIATED",
+  "HOLD_REQUESTED",
   "HELD",
   "PAYMENT_PENDING",
   "PAYMENT_SUCCESS",
   "BOOKING_REQUESTED",
   "BOOKING_UNKNOWN",
   "CANCELLATION_REQUESTED",
+  "REFUND_PENDING",
 ]);
 
 export const TERMINAL_BOOKING_STATUSES = new Set([
@@ -17,6 +21,7 @@ export const TERMINAL_BOOKING_STATUSES = new Set([
   "CONFIRMED",
   "BOOKING_FAILED",
   "CANCELLED",
+  "CANCELLATION_FAILED",
   "REFUNDED",
 ]);
 
@@ -33,7 +38,8 @@ export interface LiveBookingEvent {
 /**
  * Subscribes to server-sent booking status events so post-payment updates
  * arrive instantaneously without tearing down the stream across transitional states.
- * Pairs with visibility/online resume listeners and adaptive React Query polling.
+ * Pairs with visibility/online resume listeners, session refresh recovery, and
+ * adaptive React Query polling.
  */
 export function useBookingLive(
   bookingId: string | undefined,
@@ -75,49 +81,77 @@ export function useBookingLive(
     }
 
     let closed = false;
-    const source = new EventSource(`/api/aibus/bookings/${bookingId}/events`, {
-      withCredentials: true,
-    });
+    let refreshedOnce = false;
+    let source: EventSource | null = null;
 
-    source.onopen = () => {
-      if (!closed) setConnected(true);
-    };
-
-    source.addEventListener("status", (evt) => {
+    const connect = () => {
       if (closed) return;
-      try {
-        const payload = JSON.parse(
-          (evt as MessageEvent<string>).data,
-        ) as LiveBookingEvent;
-        if (payload.bookingId !== bookingId) return;
-        if (payload.status !== statusRef.current || payload.pnrNumber) {
-          setLastEvent(payload);
-          void client.invalidateQueries({
-            queryKey: ["session", "booking", bookingId],
-          });
-          void client.invalidateQueries({
-            queryKey: ["session", "bookings"],
-          });
-        }
-        if (TERMINAL_BOOKING_STATUSES.has(payload.status)) {
-          void client.invalidateQueries({
-            queryKey: ["session", "profile"],
-          });
-          source.close();
-          setConnected(false);
-        }
-      } catch {
-        // Ignore malformed event payloads; polling remains authoritative.
-      }
-    });
+      source?.close();
+      const next = new EventSource(`/api/aibus/bookings/${bookingId}/events`, {
+        withCredentials: true,
+      });
+      source = next;
 
-    source.onerror = () => {
-      if (!closed) setConnected(false);
+      next.onopen = () => {
+        if (!closed) setConnected(true);
+      };
+
+      next.addEventListener("status", (evt) => {
+        if (closed) return;
+        try {
+          const payload = JSON.parse(
+            (evt as MessageEvent<string>).data,
+          ) as LiveBookingEvent;
+          if (payload.bookingId !== bookingId) return;
+          if (
+            payload.status !== statusRef.current ||
+            Boolean(payload.pnrNumber) ||
+            Boolean(payload.ticketNumber) ||
+            Boolean(payload.paymentStatus)
+          ) {
+            setLastEvent(payload);
+            void client.invalidateQueries({
+              queryKey: ["session", "booking", bookingId],
+            });
+            void client.invalidateQueries({
+              queryKey: ["session", "bookings"],
+            });
+          }
+          if (TERMINAL_BOOKING_STATUSES.has(payload.status)) {
+            void client.invalidateQueries({
+              queryKey: ["session", "profile"],
+            });
+            void client.invalidateQueries({
+              queryKey: ["session", "wallet"],
+            });
+            next.close();
+            setConnected(false);
+          }
+        } catch {
+          // Ignore malformed event payloads; polling remains authoritative.
+        }
+      });
+
+      next.onerror = () => {
+        if (closed) return;
+        setConnected(false);
+        if (!refreshedOnce) {
+          refreshedOnce = true;
+          next.close();
+          void ensureRefreshedSession()
+            .then((ok) => {
+              if (ok && !closed) connect();
+            })
+            .catch(() => {});
+        }
+      };
     };
+
+    connect();
 
     return () => {
       closed = true;
-      source.close();
+      source?.close();
       setConnected(false);
       window.removeEventListener("online", syncNow);
       document.removeEventListener("visibilitychange", syncNow);
