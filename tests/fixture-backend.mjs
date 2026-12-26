@@ -156,6 +156,19 @@ createServer(async (req, res) => {
       ),
     );
   if (path === "/offers") return reply([]);
+  if (path === "/payments/options")
+    return reply({
+      gateway: "CASHFREE",
+      environment: "sandbox",
+      source: "catalog",
+      enabledModes: ["UPI", "CARD", "NETBANKING", "WALLET", "PAY_LATER"],
+      upi: [],
+      cards: [],
+      netbanking: [],
+      wallets: [],
+      payLater: [],
+      emi: [],
+    });
   if (path === "/search")
     return reply(
       url.searchParams.get("isAC") === "false"
@@ -313,7 +326,10 @@ createServer(async (req, res) => {
       {
         id: holdId,
         expiresAt: new Date(Date.now() + 600000).toISOString(),
+        ttlSeconds: 600,
         totalFare: 499.5,
+        baseFare: 475,
+        serviceTax: 24.5,
       },
       201,
     );

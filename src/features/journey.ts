@@ -184,5 +184,27 @@ export const fare = (value: string | number) =>
 export const sumFares = (values: number[]) =>
   values.reduce((sum, value) => sum + Math.round(value * 100), 0) / 100;
 
+/**
+ * Returns the tax-excluded fare for Search Results & Seat Selection,
+ * matching RedBus so taxes appear only on the final Payments screen.
+ */
+export function displayBusFare(bus: {
+  BaseFare?: number;
+  TotalFare: number;
+}): number {
+  return typeof bus.BaseFare === "number" && bus.BaseFare > 0
+    ? bus.BaseFare
+    : bus.TotalFare;
+}
+
+export function displaySeatFare(seat: {
+  base_fare?: number;
+  total_fare: number;
+}): number {
+  return typeof seat.base_fare === "number" && seat.base_fare > 0
+    ? seat.base_fare
+    : seat.total_fare;
+}
+
 export const available = (seat: Seat) =>
   Boolean(seat.seat_no) && [1, 2, 3].includes(seat.seat_status);

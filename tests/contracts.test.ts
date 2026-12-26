@@ -14,6 +14,8 @@ import {
 import {
   daysAhead,
   departureTime,
+  displayBusFare,
+  displaySeatFare,
   travelDay,
   journey,
   journeyQuery,
@@ -23,6 +25,7 @@ import {
 describe("API trust boundary", () => {
   it("allows verified operations only on their registered methods", () => {
     expect(operation("GET", "buses/104/chart")).toBe("public");
+    expect(operation("GET", "payments/options")).toBe("optional");
     expect(operation("GET", "search/bus")).toBe("public");
     expect(operation("GET", "offers/SAVE20")).toBe("public");
     expect(operation("POST", "auth/otp/verify")).toBe("session");
@@ -308,5 +311,11 @@ describe("journey helpers", () => {
   });
   it("adds individual fares in paise", () => {
     expect(sumFares([0.1, 0.2, 499.99])).toBe(500.29);
+  });
+  it("returns tax-excluded base fares for display on SRP and seat maps", () => {
+    expect(displayBusFare({ BaseFare: 475, TotalFare: 499.5 })).toBe(475);
+    expect(displayBusFare({ BaseFare: 0, TotalFare: 599 })).toBe(599);
+    expect(displaySeatFare({ base_fare: 475, total_fare: 499.5 })).toBe(475);
+    expect(displaySeatFare({ base_fare: 0, total_fare: 520 })).toBe(520);
   });
 });

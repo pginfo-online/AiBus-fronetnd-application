@@ -16,7 +16,9 @@ test("mobile SRP split-pane filter sheet, date picker sheet, and AI bar work cle
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(searchRoute);
 
-  await expect(page.locator(".rb-srp-route-copy").getByText("1 bus")).toBeVisible();
+  await expect(
+    page.locator(".rb-srp-route-copy").getByText("1 bus"),
+  ).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
@@ -53,7 +55,9 @@ test("mobile SRP split-pane filter sheet, date picker sheet, and AI bar work cle
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Reset all filters" }).click();
-  await expect(page.locator(".rb-srp-route-copy").getByText("1 bus")).toBeVisible();
+  await expect(
+    page.locator(".rb-srp-route-copy").getByText("1 bus"),
+  ).toBeVisible();
 
   // Mobile AI Smart Filter
   await page.getByLabel("Quick bus filter").fill("non ac under 500");
@@ -118,10 +122,28 @@ test("mobile seat booking flow supports accordions, trip summary strip, and fail
     .click();
   await expect(dialog.locator(".rb-mobile-trip-extra")).toContainText("1 seat");
 
+  await expect(
+    dialog.getByText("Taxes will be added in the next step"),
+  ).toBeVisible();
   await dialog
     .getByRole("combobox", { name: "Saved passenger for A1" })
     .selectOption({ label: "Asha Rao" });
-  await dialog.getByRole("button", { name: "Continue to payment" }).click();
+  await dialog.getByRole("button", { name: "Continue booking" }).click();
+
+  // Payments Screen on Mobile: inspect tax breakdown inside View details bottom sheet
+  await expect(
+    dialog.getByRole("button", { name: /^Pay ₹499\.5/i }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "View details" }).click();
+  const detailsSheet = page.getByRole("dialog", {
+    name: "Bus booking details",
+  });
+  await expect(detailsSheet.getByText("Base Fare")).toBeVisible();
+  await expect(detailsSheet.getByText("GST & Operator Taxes")).toBeVisible();
+  await expect(detailsSheet.getByText("₹24.5")).toBeVisible();
+  await detailsSheet.getByRole("button", { name: "Close" }).click();
+
+  await dialog.getByRole("button", { name: /^Pay ₹499\.5/i }).click();
 
   // Failed payment -> Retry -> Succeed
   await expect(dialog.getByText("UPI declined by bank")).toBeVisible({
@@ -207,7 +229,9 @@ test("My Bookings pull-to-refresh and pending payment recovery banner work clean
     );
   });
 
-  await expect.poll(() => myBookingsCalls, { timeout: 5000 }).toBeGreaterThan(0);
+  await expect
+    .poll(() => myBookingsCalls, { timeout: 5000 })
+    .toBeGreaterThan(0);
   await expect(page.locator(".ab-synced-chip")).toBeVisible();
 });
 
@@ -230,7 +254,10 @@ test("payment-return retries transient 502 and handles 401 session expiry with i
       await route.fulfill({
         status: 502,
         contentType: "application/json",
-        body: JSON.stringify({ success: false, error: { code: "BAD_GATEWAY" } }),
+        body: JSON.stringify({
+          success: false,
+          error: { code: "BAD_GATEWAY" },
+        }),
       });
       return;
     }

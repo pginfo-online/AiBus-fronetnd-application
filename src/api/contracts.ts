@@ -157,6 +157,9 @@ export const hold = z.object({
   id: z.uuid(),
   expiresAt: z.iso.datetime(),
   totalFare: money,
+  baseFare: money.optional(),
+  serviceTax: money.optional(),
+  ttlSeconds: count.optional(),
 });
 
 const stopSnapshot = z
@@ -295,6 +298,27 @@ export const cashfreeSdkPayload = z.object({
   environment: z.enum(["sandbox", "production"]),
 });
 
+export const paymentOptionChoice = z.object({
+  category: z.enum(["UPI", "CARD", "NETBANKING", "WALLET", "PAY_LATER", "EMI"]),
+  code: z.string(),
+  displayName: z.string(),
+  nick: z.string().optional(),
+  group: z.string().optional(),
+});
+
+export const paymentOptionsCatalog = z.object({
+  gateway: z.literal("CASHFREE"),
+  environment: z.enum(["sandbox", "production"]),
+  source: z.string().optional(),
+  enabledModes: z.array(z.string()),
+  upi: z.array(paymentOptionChoice).default([]),
+  cards: z.array(paymentOptionChoice).default([]),
+  netbanking: z.array(paymentOptionChoice).default([]),
+  wallets: z.array(paymentOptionChoice).default([]),
+  payLater: z.array(paymentOptionChoice).default([]),
+  emi: z.array(paymentOptionChoice).default([]),
+});
+
 export const cashfreePaymentIntent = z.object({
   paymentId: z.string().optional(),
   gateway: z.literal("CASHFREE"),
@@ -305,6 +329,7 @@ export const cashfreePaymentIntent = z.object({
   paymentUrl: z.string().optional(),
   expiresAt: z.string().optional(),
   sdkPayload: cashfreeSdkPayload,
+  paymentOptions: paymentOptionsCatalog.optional(),
 });
 
 export const checkout = z.object({

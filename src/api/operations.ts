@@ -12,7 +12,9 @@ const privateGet = new RegExp(
   `^(users/(?:profile|passengers|wallet)|holds/${id}(?:/status)?|bookings/(?:my-bookings|${id}(?:/(?:events|status))?)|tickets/booking/${id}|cancellations/${id}/check|support/tickets(?:/${id})?)$`,
 );
 
-const optionalGet = new RegExp(`^tickets/booking/${id}/pdf$`);
+const optionalGet = new RegExp(
+  `^(payments/options|tickets/booking/${id}/pdf)$`,
+);
 
 const privatePost = new RegExp(
   `^(holds|bookings(?:/checkout-session)?|payments/(?:intent|verify|resume)|users/(?:passengers|wallet/topup/(?:intent|verify))|cancellations/(?:${id}|bulk(?:/check)?)|support/tickets/${id}/reply)$`,

@@ -9,7 +9,7 @@ async function signIn(page: Page) {
   await page.getByRole("button", { name: "Verify and sign in" }).click();
 }
 
-for (const width of [375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
+for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
   test(
     "home, results and seat map fit " + width + " pixels",
     async ({ page }) => {
@@ -39,6 +39,7 @@ for (const width of [375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
       await expect(
         page.getByRole("heading", { name: "Fixture Coach" }),
       ).toBeVisible();
+      await expect(page.getByText(/499\.5/)).toHaveCount(0);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
@@ -208,13 +209,25 @@ test("checkout submits the held booking, verifies Cashfree payment, and tracks c
   await expect(
     dialog.getByRole("button", { name: "Female", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
-  await dialog.getByPlaceholder(/Enter coupon code/i).fill("PRIMODAY");
+  await expect(
+    dialog.getByText("Taxes will be added in the next step"),
+  ).toBeVisible();
+  await expect(dialog.getByText("Amount (Tax excluded)")).toBeVisible();
+  await expect(dialog.getByText("GST & Operator Taxes")).toHaveCount(0);
+
+  await dialog.getByRole("button", { name: "Continue booking" }).click();
+
+  // Final stage: Payments Screen shows Base Fare + GST & Operator Taxes
+  await expect(dialog.getByText("GST & Operator Taxes")).toBeVisible();
+  await expect(dialog.getByText("₹24.5")).toBeVisible();
+  await dialog.getByRole("button", { name: /Have a coupon code/i }).click();
+  await dialog.getByPlaceholder("Coupon code").fill("PRIMODAY");
   await dialog.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(dialog.getByText(/Saved ₹50/)).toBeVisible();
   const verification = page.waitForResponse((r) =>
     r.url().endsWith("/payments/verify"),
   );
-  await dialog.getByRole("button", { name: "Continue to payment" }).click();
+  await dialog.getByRole("button", { name: /^Pay ₹449\.5/i }).click();
   expect((await verification).status()).toBe(200);
   await expect(page).toHaveURL(/\/bookings\/[a-f0-9-]+\?live=1$/i);
   await expect(
@@ -350,7 +363,8 @@ test("Cashfree checkout handles payment_aborted dismissal and gateway errors cle
   await dialog
     .getByRole("combobox", { name: "Saved passenger for A1" })
     .selectOption({ label: "Asha Rao" });
-  await dialog.getByRole("button", { name: "Continue to payment" }).click();
+  await dialog.getByRole("button", { name: "Continue booking" }).click();
+  await dialog.getByRole("button", { name: /^Pay ₹499\.5/i }).click();
 
   await expect(
     dialog.getByText(/Cashfree checkout closed before completion/i),
@@ -401,7 +415,8 @@ test("Cashfree atom_load_error falls back cleanly to _self redirect without unmo
   await dialog.getByRole("radio", { name: /Dadar/ }).check();
   await dialog.getByRole("button", { name: "Continue", exact: true }).click();
   await dialog.getByRole("checkbox", { name: /Asha Rao/i }).click();
-  await dialog.getByRole("button", { name: "Continue to payment" }).click();
+  await dialog.getByRole("button", { name: "Continue booking" }).click();
+  await dialog.getByRole("button", { name: /^Pay ₹499\.5/i }).click();
 
   await expect(page).toHaveURL(/\/bookings\/[a-f0-9-]+\?live=1$/i, {
     timeout: 8000,

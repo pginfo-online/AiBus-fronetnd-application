@@ -4,6 +4,7 @@ import {
   cashfreePaymentIntent,
   checkout,
   hold,
+  paymentOptionsCatalog,
   type Bus,
   type Seat,
   type dropoff,
@@ -13,22 +14,20 @@ import { verifyBookingPayment } from "./cashfree";
 import { journeyQuery, sumFares, type Journey } from "./journey";
 import type { ContactData } from "./checkout-form";
 
+export type HoldReservation = z.infer<typeof hold>;
 export type Order = z.infer<typeof checkout> & { expiresAt: string };
+export type PaymentMode =
+  "UPI" | "CARD" | "NETBANKING" | "WALLET" | "PAY_LATER" | "EMI" | "ALL";
 
-export async function createOrder(
+export async function holdSelectedSeats(
   trip: Journey,
   bus: Bus,
   boarding: z.infer<typeof pickup>,
   dropping: z.infer<typeof dropoff>,
   seats: Seat[],
   people: ContactData,
-  options?: {
-    expectedPayable?: number;
-    holdKey?: string;
-    sessionKey?: string;
-    redirectUrl?: string;
-  },
-): Promise<Order> {
+  options?: { holdKey?: string },
+): Promise<HoldReservation> {
   const route = { ...journeyQuery(trip), busId: bus.RouteBusId };
   const passengers = seats.map((seat, i) => ({
     ...people.passengers[i],
@@ -42,18 +41,8 @@ export async function createOrder(
     (typeof crypto !== "undefined" && crypto.randomUUID
       ? crypto.randomUUID()
       : undefined);
-  const sessionKey =
-    options?.sessionKey ??
-    (typeof crypto !== "undefined" && crypto.randomUUID
-      ? crypto.randomUUID()
-      : undefined);
-  const redirectUrl =
-    options?.redirectUrl ??
-    (typeof window !== "undefined" && window.location?.origin
-      ? `${window.location.origin}/payment/complete?order_id={order_id}`
-      : undefined);
 
-  const reserved = await api("holds", hold, {
+  return api("holds", hold, {
     method: "POST",
     session: true,
     key: holdKey,
@@ -79,6 +68,51 @@ export async function createOrder(
         : {}),
     },
   });
+}
+
+export async function createCheckoutSessionForHold(
+  reserved: HoldReservation,
+  trip: Journey,
+  bus: Bus,
+  boarding: z.infer<typeof pickup>,
+  dropping: z.infer<typeof dropoff>,
+  seats: Seat[],
+  people: ContactData,
+  options?: {
+    expectedPayable?: number;
+    sessionKey?: string;
+    redirectUrl?: string;
+    paymentMode?: PaymentMode;
+    couponCode?: string;
+    useWallet?: boolean;
+  },
+): Promise<Order> {
+  const route = { ...journeyQuery(trip), busId: bus.RouteBusId };
+  const passengers = seats.map((seat, i) => ({
+    ...people.passengers[i],
+    seatNo: seat.seat_no,
+    seatTypeId: seat.seat_type,
+    fare: seat.total_fare,
+    isAcSeat: bus.IsAC,
+  }));
+  const sessionKey =
+    options?.sessionKey ??
+    (typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : undefined);
+  const redirectUrl =
+    options?.redirectUrl ??
+    (typeof window !== "undefined" && window.location?.origin
+      ? `${window.location.origin}/payment/complete?order_id={order_id}`
+      : undefined);
+
+  const effectiveCoupon = (options?.couponCode ?? people.couponCode ?? "")
+    .trim()
+    .toUpperCase();
+  const effectiveWallet =
+    options?.useWallet !== undefined
+      ? options.useWallet
+      : Boolean(people.useWallet);
 
   const session = await api("bookings/checkout-session", checkout, {
     method: "POST",
@@ -99,8 +133,10 @@ export async function createOrder(
       operatorName: bus.CompanyName,
       busType: bus.BusTypeName,
       totalFare: reserved.totalFare,
-      baseFare: sumFares(seats.map((seat) => seat.base_fare)),
-      serviceTax: sumFares(seats.map((seat) => seat.service_tax)),
+      baseFare:
+        reserved.baseFare ?? sumFares(seats.map((seat) => seat.base_fare)),
+      serviceTax:
+        reserved.serviceTax ?? sumFares(seats.map((seat) => seat.service_tax)),
       contactName: people.name,
       contactEmail: people.email,
       contactPhone: people.phone,
@@ -124,17 +160,74 @@ export async function createOrder(
         landmark: dropping.Landmark ?? null,
         contact: dropping.Contact ?? null,
       },
-      couponCode: people.couponCode?.trim().toUpperCase() || undefined,
+      couponCode: effectiveCoupon || undefined,
       ...(options?.expectedPayable !== undefined
         ? { expectedPayable: options.expectedPayable }
         : {}),
       gateway: "CASHFREE",
-      useWallet: Boolean(people.useWallet),
+      ...(options?.paymentMode && options.paymentMode !== "ALL"
+        ? { paymentMode: options.paymentMode }
+        : {}),
+      useWallet: effectiveWallet,
       ...(redirectUrl ? { redirectUrl } : {}),
     },
   });
 
   return { ...session, expiresAt: reserved.expiresAt };
+}
+
+export async function createOrder(
+  trip: Journey,
+  bus: Bus,
+  boarding: z.infer<typeof pickup>,
+  dropping: z.infer<typeof dropoff>,
+  seats: Seat[],
+  people: ContactData,
+  options?: {
+    expectedPayable?: number;
+    holdKey?: string;
+    sessionKey?: string;
+    redirectUrl?: string;
+    paymentMode?: PaymentMode;
+  },
+): Promise<Order> {
+  const reserved = await holdSelectedSeats(
+    trip,
+    bus,
+    boarding,
+    dropping,
+    seats,
+    people,
+    { holdKey: options?.holdKey },
+  );
+  return createCheckoutSessionForHold(
+    reserved,
+    trip,
+    bus,
+    boarding,
+    dropping,
+    seats,
+    people,
+    options,
+  );
+}
+
+export async function fetchPaymentOptions(
+  query: {
+    amount?: number;
+    bookingId?: string;
+    paymentSessionId?: string;
+  },
+  signal?: AbortSignal,
+) {
+  return api("payments/options", paymentOptionsCatalog, {
+    signal,
+    query: {
+      amount: query.amount,
+      bookingId: query.bookingId,
+      paymentSessionId: query.paymentSessionId,
+    },
+  });
 }
 
 export async function verifyOrderPayment(

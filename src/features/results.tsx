@@ -40,6 +40,7 @@ import { useProfile } from "@/src/features/auth";
 import {
   dateLabel,
   departureTime,
+  displayBusFare,
   fare,
   formatDuration,
   journeyQuery,
@@ -162,6 +163,7 @@ function BusCard({
       ? Math.min(5, Math.max(3.6, bus.SuretyScore / 20)).toFixed(1)
       : null;
 
+  const busFare = displayBusFare(bus);
   const viewSeatsBtn = useRef<HTMLButtonElement | null>(null);
 
   return (
@@ -250,9 +252,7 @@ function BusCard({
             <span aria-hidden>·</span>
             <span className={lowSeats ? "rb-seats-left low" : "rb-seats-left"}>
               {bus.AvailableSeats}{" "}
-              {bus.AvailableSeats === 1
-                ? t("Seat", "सीट")
-                : t("Seats", "सीटें")}
+              {bus.AvailableSeats === 1 ? t("Seat", "सीट") : t("Seats", "सीटें")}
             </span>
           </div>
         </div>
@@ -261,10 +261,10 @@ function BusCard({
           <div className="rb-fare-wrap">
             {bus.HasDiscount && (bus.DiscountAmt ?? 0) > 0 && (
               <del className="muted">
-                {fare(bus.TotalFare + (bus.DiscountAmt ?? 0))}
+                {fare(busFare + (bus.DiscountAmt ?? 0))}
               </del>
             )}
-            <strong className="rb-fare-big">{fare(bus.TotalFare)}</strong>
+            <strong className="rb-fare-big">{fare(busFare)}</strong>
           </div>
           <small className="muted rb-fare-onwards">
             {t("Onwards", "शुरुआती")}
@@ -302,9 +302,7 @@ function BusCard({
           className="button primary pill-btn rb-view-seats-btn"
           disabled={closed || bus.AvailableSeats === 0}
           aria-label={
-            closed
-              ? t("Booking closed", "बुकिंग बंद")
-              : t("View seats", "सीट देखें")
+            closed ? t("Booking closed", "बुकिंग बंद") : t("View seats", "सीट देखें")
           }
           onClick={(e) => onPick(e.currentTarget)}
         >
@@ -313,7 +311,11 @@ function BusCard({
               ? t("Booking closed", "बुकिंग बंद")
               : t("View seats", "सीट देखें")}
           </span>
-          <ChevronRight size={16} className="rb-view-seats-chevron" aria-hidden />
+          <ChevronRight
+            size={16}
+            className="rb-view-seats-chevron"
+            aria-hidden
+          />
         </button>
       </div>
 
@@ -705,7 +707,7 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
         }
         if (
           parsedSmart.maxPrice !== undefined &&
-          b.TotalFare > parsedSmart.maxPrice
+          displayBusFare(b) > parsedSmart.maxPrice
         ) {
           return false;
         }
@@ -783,17 +785,18 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
       const upper = b.CompanyName.toUpperCase();
       const matched = rtcPatterns.find((p) => upper.includes(p));
       if (!matched) continue;
+      const bFare = displayBusFare(b);
       const existing = groups.get(matched) ?? {
         label: matched === "TSRTC" ? "TGSRTC" : matched,
         operators: [],
         count: 0,
-        minFare: b.TotalFare,
+        minFare: bFare,
       };
       if (!existing.operators.includes(b.CompanyName)) {
         existing.operators.push(b.CompanyName);
       }
       existing.count += 1;
-      existing.minFare = Math.min(existing.minFare, b.TotalFare);
+      existing.minFare = Math.min(existing.minFare, bFare);
       groups.set(matched, existing);
     }
     return [...groups.values()];
@@ -1057,7 +1060,10 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                 clientFilters.onlyGps ? "rb-pill-tab active" : "rb-pill-tab"
               }
               onClick={() =>
-                setClientFilters((prev) => ({ ...prev, onlyGps: !prev.onlyGps }))
+                setClientFilters((prev) => ({
+                  ...prev,
+                  onlyGps: !prev.onlyGps,
+                }))
               }
             >
               <Navigation size={13} aria-hidden />
@@ -1860,7 +1866,10 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                             {grp.count}{" "}
                             {grp.count === 1
                               ? t("bus starting from", "बस शुरुआती किराया")
-                              : t("buses starting from", "बसें शुरुआती किराया")}{" "}
+                              : t(
+                                  "buses starting from",
+                                  "बसें शुरुआती किराया",
+                                )}{" "}
                             <strong>{fare(grp.minFare)}</strong>
                           </small>
                         </div>
@@ -1960,7 +1969,9 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
             aria-label={t("Modify search", "खोज बदलें")}
           >
             <div className="rb-sheet-head">
-              <Dialog.Title>{t("Modify route or date", "रूट या तिथि बदलें")}</Dialog.Title>
+              <Dialog.Title>
+                {t("Modify route or date", "रूट या तिथि बदलें")}
+              </Dialog.Title>
               <Dialog.Close asChild>
                 <button
                   type="button"
@@ -2015,7 +2026,9 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
             aria-label={t("Sort and filter buses", "बसें क्रमबद्ध और फ़िल्टर करें")}
           >
             <div className="rb-sheet-head">
-              <Dialog.Title>{t("Sort and filter buses", "बसें फ़िल्टर और क्रमबद्ध करें")}</Dialog.Title>
+              <Dialog.Title>
+                {t("Sort and filter buses", "बसें फ़िल्टर और क्रमबद्ध करें")}
+              </Dialog.Title>
               <Dialog.Close asChild>
                 <button
                   type="button"
@@ -2067,10 +2080,22 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                       [
                         [undefined, t("Recommended", "सुझावित")],
                         ["fare_asc", t("Price: Lowest First", "सबसे कम किराया")],
-                        ["fare_desc", t("Price: Highest First", "सबसे अधिक किराया")],
-                        ["departure_asc", t("Departure: Earliest First", "सबसे पहले प्रस्थान")],
-                        ["departure_desc", t("Departure: Latest First", "सबसे देर से प्रस्थान")],
-                        ["duration_asc", t("Duration: Fastest First", "सबसे तेज़")],
+                        [
+                          "fare_desc",
+                          t("Price: Highest First", "सबसे अधिक किराया"),
+                        ],
+                        [
+                          "departure_asc",
+                          t("Departure: Earliest First", "सबसे पहले प्रस्थान"),
+                        ],
+                        [
+                          "departure_desc",
+                          t("Departure: Latest First", "सबसे देर से प्रस्थान"),
+                        ],
+                        [
+                          "duration_asc",
+                          t("Duration: Fastest First", "सबसे तेज़"),
+                        ],
                       ] as const
                     ).map(([key, label]) => (
                       <label key={label} className="rb-sheet-radio-row">
@@ -2079,7 +2104,9 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                           type="radio"
                           name="mobile-sort"
                           checked={draft.sortBy === key}
-                          onChange={() => setDraft((d) => ({ ...d, sortBy: key }))}
+                          onChange={() =>
+                            setDraft((d) => ({ ...d, sortBy: key }))
+                          }
                         />
                       </label>
                     ))}
@@ -2124,7 +2151,9 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                       <span className="rb-chip-label">
                         {t("Refundable", "रिफंड योग्य")}
                       </span>
-                      <small className="rb-chip-count">({counts.refundable})</small>
+                      <small className="rb-chip-count">
+                        ({counts.refundable})
+                      </small>
                     </button>
                     <button
                       type="button"
@@ -2172,13 +2201,16 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                       onClick={() =>
                         setDraft((d) => ({
                           ...d,
-                          isSleeper: d.isSleeper === "true" ? undefined : "true",
+                          isSleeper:
+                            d.isSleeper === "true" ? undefined : "true",
                         }))
                       }
                     >
                       <BedDouble size={14} aria-hidden />
                       <span className="rb-chip-label">SLEEPER</span>
-                      <small className="rb-chip-count">({counts.sleeper})</small>
+                      <small className="rb-chip-count">
+                        ({counts.sleeper})
+                      </small>
                     </button>
                     <button
                       type="button"
@@ -2190,7 +2222,8 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                       onClick={() =>
                         setDraft((d) => ({
                           ...d,
-                          isSleeper: d.isSleeper === "false" ? undefined : "false",
+                          isSleeper:
+                            d.isSleeper === "false" ? undefined : "false",
                         }))
                       }
                     >
@@ -2231,7 +2264,9 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                     >
                       <Ticket size={14} aria-hidden />
                       <span className="rb-chip-label">M-Ticket</span>
-                      <small className="rb-chip-count">({counts.mTicket})</small>
+                      <small className="rb-chip-count">
+                        ({counts.mTicket})
+                      </small>
                     </button>
                   </div>
                 )}
@@ -2239,7 +2274,12 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                 {mobileSheetCat === "dep" && (
                   <div className="rb-sheet-options">
                     {(
-                      ["NIGHT", "MORNING", "AFTERNOON", "EVENING"] as TimeBucket[]
+                      [
+                        "NIGHT",
+                        "MORNING",
+                        "AFTERNOON",
+                        "EVENING",
+                      ] as TimeBucket[]
                     ).map((bucket) => {
                       const active = clientFilters.depBuckets.includes(bucket);
                       return (
@@ -2257,10 +2297,14 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                           }
                         >
                           <strong>
-                            {t(bucketLabels[bucket].en, bucketLabels[bucket].hi)}
+                            {t(
+                              bucketLabels[bucket].en,
+                              bucketLabels[bucket].hi,
+                            )}
                           </strong>
                           <small>
-                            {bucketLabels[bucket].range} ({facets.depCounts[bucket]})
+                            {bucketLabels[bucket].range} (
+                            {facets.depCounts[bucket]})
                           </small>
                         </button>
                       );
@@ -2271,7 +2315,12 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                 {mobileSheetCat === "arr" && (
                   <div className="rb-sheet-options">
                     {(
-                      ["NIGHT", "MORNING", "AFTERNOON", "EVENING"] as TimeBucket[]
+                      [
+                        "NIGHT",
+                        "MORNING",
+                        "AFTERNOON",
+                        "EVENING",
+                      ] as TimeBucket[]
                     ).map((bucket) => {
                       const active = clientFilters.arrBuckets.includes(bucket);
                       return (
@@ -2289,10 +2338,14 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                           }
                         >
                           <strong>
-                            {t(bucketLabels[bucket].en, bucketLabels[bucket].hi)}
+                            {t(
+                              bucketLabels[bucket].en,
+                              bucketLabels[bucket].hi,
+                            )}
                           </strong>
                           <small>
-                            {bucketLabels[bucket].range} ({facets.arrCounts[bucket]})
+                            {bucketLabels[bucket].range} (
+                            {facets.arrCounts[bucket]})
                           </small>
                         </button>
                       );
@@ -2312,7 +2365,10 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                             operator: e.target.value || undefined,
                           }))
                         }
-                        placeholder={t("e.g. SRS, VRL, KSRTC", "उदा. VRL, KSRTC")}
+                        placeholder={t(
+                          "e.g. SRS, VRL, KSRTC",
+                          "उदा. VRL, KSRTC",
+                        )}
                       />
                     </label>
                     <div className="two-cols filter-fare">
@@ -2366,7 +2422,9 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                         </label>
                       ))
                     ) : (
-                      <p className="muted">{t("No operators available", "कोई ऑपरेटर नहीं")}</p>
+                      <p className="muted">
+                        {t("No operators available", "कोई ऑपरेटर नहीं")}
+                      </p>
                     )}
                   </div>
                 )}
@@ -2375,7 +2433,10 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                   <div className="rb-sheet-options">
                     <input
                       className="rb-mini-search"
-                      placeholder={t("Search boarding stop…", "बोर्डिंग स्टॉप खोजें…")}
+                      placeholder={t(
+                        "Search boarding stop…",
+                        "बोर्डिंग स्टॉप खोजें…",
+                      )}
                       value={boardingSearch}
                       onChange={(e) => setBoardingSearch(e.target.value)}
                     />
@@ -2408,7 +2469,10 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                   <div className="rb-sheet-options">
                     <input
                       className="rb-mini-search"
-                      placeholder={t("Search dropping stop…", "ड्रॉपिंग स्टॉप खोजें…")}
+                      placeholder={t(
+                        "Search dropping stop…",
+                        "ड्रॉपिंग स्टॉप खोजें…",
+                      )}
                       value={droppingSearch}
                       onChange={(e) => setDroppingSearch(e.target.value)}
                     />
@@ -2457,7 +2521,9 @@ export function BusResults({ trip, today }: { trip?: Journey; today: string }) {
                         </label>
                       ))
                     ) : (
-                      <p className="muted">{t("No amenities listed", "कोई सुविधा सूचीबद्ध नहीं")}</p>
+                      <p className="muted">
+                        {t("No amenities listed", "कोई सुविधा सूचीबद्ध नहीं")}
+                      </p>
                     )}
                   </div>
                 )}

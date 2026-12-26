@@ -8,6 +8,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -18,9 +19,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Headphones,
+  Loader2,
   MapPin,
   Search,
   Shield,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Users,
   X,
 } from "lucide-react";
 import { z } from "zod";
@@ -337,6 +344,9 @@ function CityField({
             }}
           />
         </div>
+        {open && query.isFetching && (
+          <Loader2 size={15} className="rb-spin rb-city-spinner" aria-hidden />
+        )}
         {value.length > 0 && open ? (
           <button
             type="button"
@@ -504,6 +514,26 @@ function CityField({
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+function buildMonthGrid(year: number, month: number) {
+  const first = new Date(Date.UTC(year, month, 1));
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const startOffset = (first.getUTCDay() + 6) % 7;
+  const cells: Array<{ date: string; day: number; isSunday: boolean } | null> =
+    [];
+  for (let i = 0; i < startOffset; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    const col = (startOffset + d - 1) % 7;
+    cells.push({ date: iso, day: d, isSunday: col === 6 });
+  }
+  const label = new Intl.DateTimeFormat("en-IN", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(first);
+  return { label, cells };
+}
+
 export function CalendarPopover({
   value,
   minDate,
@@ -511,6 +541,7 @@ export function CalendarPopover({
   onClose,
   className = "rb-date-popover",
   asDialog = true,
+  twoMonths = false,
 }: {
   value: string;
   minDate: string;
@@ -518,6 +549,7 @@ export function CalendarPopover({
   onClose: () => void;
   className?: string;
   asDialog?: boolean;
+  twoMonths?: boolean;
 }) {
   const t = useText();
   const initialDate =
@@ -534,32 +566,13 @@ export function CalendarPopover({
   const canGoPrev =
     viewYear > minYear || (viewYear === minYear && viewMonth > minMonth);
 
-  const monthLabel = useMemo(
-    () =>
-      new Intl.DateTimeFormat("en-IN", {
-        month: "long",
-        year: "numeric",
-        timeZone: "UTC",
-      }).format(new Date(Date.UTC(viewYear, viewMonth, 1))),
+  const primaryMonth = useMemo(
+    () => buildMonthGrid(viewYear, viewMonth),
     [viewYear, viewMonth],
   );
-
-  const cells = useMemo(() => {
-    const first = new Date(Date.UTC(viewYear, viewMonth, 1));
-    const daysInMonth = new Date(
-      Date.UTC(viewYear, viewMonth + 1, 0),
-    ).getUTCDate();
-    // Monday-start index: Mon=0 .. Sun=6
-    const startOffset = (first.getUTCDay() + 6) % 7;
-    const list: Array<{ date: string; day: number; isSunday: boolean } | null> =
-      [];
-    for (let i = 0; i < startOffset; i++) list.push(null);
-    for (let d = 1; d <= daysInMonth; d++) {
-      const iso = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-      const col = (startOffset + d - 1) % 7;
-      list.push({ date: iso, day: d, isSunday: col === 6 });
-    }
-    return list;
+  const nextMonthData = useMemo(() => {
+    const next = new Date(Date.UTC(viewYear, viewMonth + 1, 1));
+    return buildMonthGrid(next.getUTCFullYear(), next.getUTCMonth());
   }, [viewYear, viewMonth]);
 
   function stepMonth(delta: number) {
@@ -568,11 +581,92 @@ export function CalendarPopover({
     setViewMonth(next.getUTCMonth());
   }
 
+  function renderMonth(
+    data: ReturnType<typeof buildMonthGrid>,
+    showPrev: boolean,
+    showNext: boolean,
+    extraClass?: string,
+  ) {
+    return (
+      <div className={extraClass ? `rb-cal-pane ${extraClass}` : "rb-cal-pane"}>
+        <div className="rb-cal-header">
+          {showPrev ? (
+            <button
+              type="button"
+              className="rb-cal-nav"
+              disabled={!canGoPrev}
+              onClick={() => stepMonth(-1)}
+              aria-label={t("Previous month", "पिछला महीना")}
+            >
+              <ChevronLeft size={16} aria-hidden />
+            </button>
+          ) : (
+            <span className="rb-cal-nav-spacer" aria-hidden />
+          )}
+          <strong className="rb-cal-month">{data.label}</strong>
+          {showNext ? (
+            <button
+              type="button"
+              className="rb-cal-nav"
+              onClick={() => stepMonth(1)}
+              aria-label={t("Next month", "अगला महीना")}
+            >
+              <ChevronRight size={16} aria-hidden />
+            </button>
+          ) : (
+            <span className="rb-cal-nav-spacer" aria-hidden />
+          )}
+        </div>
+        <div className="rb-cal-weekdays" aria-hidden>
+          {WEEKDAYS.map((wd) => (
+            <span key={wd} className={wd === "Sun" ? "sunday" : undefined}>
+              {wd}
+            </span>
+          ))}
+        </div>
+        <div className="rb-cal-grid">
+          {data.cells.map((cell, idx) => {
+            if (!cell)
+              return <span key={`pad-${idx}`} className="rb-cal-pad" />;
+            const disabled = cell.date < minDate;
+            const isToday = cell.date === minDate;
+            const isSelected = cell.date === value;
+            const cls = [
+              "rb-cal-day",
+              isSelected ? "selected" : "",
+              !isSelected && isToday ? "today" : "",
+              cell.isSunday ? "sunday" : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+            return (
+              <button
+                key={cell.date}
+                type="button"
+                disabled={disabled}
+                aria-pressed={isSelected}
+                aria-current={isToday ? "date" : undefined}
+                aria-label={cell.date}
+                data-today={isToday ? "true" : undefined}
+                className={cls}
+                onClick={() => onSelect(cell.date)}
+              >
+                {cell.day}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
-      className={className}
+      className={twoMonths ? `${className} rb-cal-dual` : className}
       role={asDialog ? "dialog" : undefined}
-      aria-label={asDialog ? t("Select journey date", "यात्रा तिथि चुनें") : undefined}
+      aria-label={
+        asDialog ? t("Select journey date", "यात्रा तिथि चुनें") : undefined
+      }
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
       }}
@@ -588,63 +682,10 @@ export function CalendarPopover({
           <X size={16} aria-hidden />
         </button>
       </div>
-      <div className="rb-cal-header">
-        <button
-          type="button"
-          className="rb-cal-nav"
-          disabled={!canGoPrev}
-          onClick={() => stepMonth(-1)}
-          aria-label={t("Previous month", "पिछला महीना")}
-        >
-          <ChevronLeft size={16} aria-hidden />
-        </button>
-        <strong className="rb-cal-month">{monthLabel}</strong>
-        <button
-          type="button"
-          className="rb-cal-nav"
-          onClick={() => stepMonth(1)}
-          aria-label={t("Next month", "अगला महीना")}
-        >
-          <ChevronRight size={16} aria-hidden />
-        </button>
-      </div>
-      <div className="rb-cal-weekdays" aria-hidden>
-        {WEEKDAYS.map((wd) => (
-          <span key={wd} className={wd === "Sun" ? "sunday" : undefined}>
-            {wd}
-          </span>
-        ))}
-      </div>
-      <div className="rb-cal-grid">
-        {cells.map((cell, idx) => {
-          if (!cell) return <span key={`pad-${idx}`} className="rb-cal-pad" />;
-          const disabled = cell.date < minDate;
-          const isToday = cell.date === minDate;
-          const isSelected = cell.date === value;
-          const cls = [
-            "rb-cal-day",
-            isSelected ? "selected" : "",
-            !isSelected && isToday ? "today" : "",
-            cell.isSunday ? "sunday" : "",
-          ]
-            .filter(Boolean)
-            .join(" ");
-          return (
-            <button
-              key={cell.date}
-              type="button"
-              disabled={disabled}
-              aria-pressed={isSelected}
-              aria-current={isToday ? "date" : undefined}
-              aria-label={cell.date}
-              data-today={isToday ? "true" : undefined}
-              className={cls}
-              onClick={() => onSelect(cell.date)}
-            >
-              {cell.day}
-            </button>
-          );
-        })}
+      <div className="rb-cal-panes">
+        {renderMonth(primaryMonth, true, !twoMonths)}
+        {twoMonths &&
+          renderMonth(nextMonthData, false, true, "rb-cal-pane-second")}
       </div>
     </div>
   );
@@ -679,6 +720,8 @@ export function SearchBox({
     journeyDate: initial?.journeyDate ?? tomorrow,
   });
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [womenSheetOpen, setWomenSheetOpen] = useState(false);
+  const [swapTurns, setSwapTurns] = useState(0);
   const [activeField, setActiveField] = useState<"from" | "to" | "date" | null>(
     null,
   );
@@ -754,6 +797,7 @@ export function SearchBox({
   }
 
   function swap() {
+    setSwapTurns((n) => n + 1);
     setDraft((prev) => ({
       ...prev,
       from: prev.to,
@@ -845,6 +889,7 @@ export function SearchBox({
                 type="button"
                 className="rb-swap-btn"
                 onClick={swap}
+                style={{ "--swap-turns": swapTurns } as React.CSSProperties}
                 aria-label={t("Swap cities", "शहर बदलें")}
               >
                 <ArrowLeftRight size={16} aria-hidden />
@@ -942,6 +987,7 @@ export function SearchBox({
               </div>
               {calendarOpen && (
                 <CalendarPopover
+                  twoMonths={!compact}
                   value={draft.journeyDate}
                   minDate={today}
                   onSelect={(date) => {
@@ -965,19 +1011,23 @@ export function SearchBox({
           </div>
 
           {!compact && (
-            <label className="rb-women-card">
+            <div className="rb-women-card">
               <div className="rb-women-copy">
                 <span className="rb-women-icon" aria-hidden>
                   <Shield size={16} />
                 </span>
                 <div>
                   <strong>{t("Booking for women", "महिलाओं के लिए बुकिंग")}</strong>
-                  <small>
-                    {t("Show women-friendly seats", "महिला-अनुकूल सीटें दिखाएँ")}
-                  </small>
+                  <button
+                    type="button"
+                    className="rb-women-know-more"
+                    onClick={() => setWomenSheetOpen(true)}
+                  >
+                    {t("Know more", "और जानें")}
+                  </button>
                 </div>
               </div>
-              <span className="rb-switch">
+              <label className="rb-switch">
                 <input
                   type="checkbox"
                   role="switch"
@@ -987,8 +1037,8 @@ export function SearchBox({
                   aria-label={t("Booking for women", "महिलाओं के लिए बुकिंग")}
                 />
                 <span className="rb-switch-track" aria-hidden />
-              </span>
-            </label>
+              </label>
+            </div>
           )}
 
           {compact && (
@@ -1014,6 +1064,94 @@ export function SearchBox({
           </div>
         )}
       </form>
+
+      <Dialog.Root open={womenSheetOpen} onOpenChange={setWomenSheetOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="dialog-overlay" />
+          <Dialog.Content
+            className="rb-bottom-sheet rb-women-sheet"
+            aria-label={t("Booking for women", "महिलाओं के लिए बुकिंग")}
+          >
+            <div className="rb-women-sheet-inner">
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  className="icon-button rb-women-sheet-close"
+                  aria-label={t("Close", "बंद करें")}
+                >
+                  <X size={18} aria-hidden />
+                </button>
+              </Dialog.Close>
+              <span className="rb-travel-equal-pill">TRAVEL EQUAL</span>
+              <Dialog.Title className="rb-women-sheet-title">
+                {t("Booking for women", "महिलाओं के लिए बुकिंग")}
+              </Dialog.Title>
+              <p className="muted rb-women-sheet-sub">
+                {t(
+                  "Making intercity bus travel safer and more comfortable for women",
+                  "महिलाओं के लिए बस यात्रा को अधिक सुरक्षित और आरामदायक बनाना",
+                )}
+              </p>
+
+              <div className="rb-women-bento">
+                <div className="rb-women-bento-card">
+                  <ShieldCheck size={20} aria-hidden />
+                  <span>
+                    {t(
+                      "Women-reserved seats highlighted directly on seat maps",
+                      "सीट मैप पर महिला-आरक्षित सीटें हाइलाइट",
+                    )}
+                  </span>
+                </div>
+                <div className="rb-women-bento-card">
+                  <Users size={20} aria-hidden />
+                  <span>
+                    {t(
+                      "Automatic Female selection for eligible seats",
+                      "पात्र सीटों के लिए त्वरित महिला चयन",
+                    )}
+                  </span>
+                </div>
+                <div className="rb-women-bento-card">
+                  <Headphones size={20} aria-hidden />
+                  <span>
+                    {t(
+                      "24×7 booking support & verified boarding landmarks",
+                      "24×7 सहायता और सत्यापित बोर्डिंग पॉइंट",
+                    )}
+                  </span>
+                </div>
+                <div className="rb-women-bento-card">
+                  <Star size={20} aria-hidden />
+                  <span>
+                    {t(
+                      "High-rated Primo & GPS tracked bus operators",
+                      "उच्च रेटिंग और लाइव GPS वाली बसें",
+                    )}
+                  </span>
+                </div>
+                <div className="rb-women-bento-card wide">
+                  <Sparkles size={20} aria-hidden />
+                  <span>
+                    {t(
+                      "Turn on the toggle to surface women-friendly seats during seat selection",
+                      "सीट चयन में महिला-अनुकूल सीटें देखने के लिए टॉगल चालू करें",
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="button primary pill-btn full-width"
+                onClick={() => setWomenSheetOpen(false)}
+              >
+                {t("Got it", "समझ गया")}
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </>
   );
 }

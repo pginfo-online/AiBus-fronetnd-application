@@ -107,9 +107,10 @@ test("SRP search bar docks into navbar on scroll down, restores on scroll up, an
   // Select available seat A1, open price breakup, continue to Step 2, then click Step 1 in stepper to go back
   await dialog.getByRole("button", { name: /A1.*Available/ }).click();
   await dialog.getByRole("button", { name: /Price breakup/i }).click();
-  await expect(
-    dialog.getByRole("dialog", { name: "Price breakup" }),
-  ).toBeVisible();
+  const breakup = dialog.getByRole("dialog", { name: "Price breakup" });
+  await expect(breakup).toBeVisible();
+  await expect(breakup.getByText(/Tax Excluded · 1 seat/i)).toBeVisible();
+  await expect(breakup.getByText("₹475").first()).toBeVisible();
   await dialog.getByRole("button", { name: "Close price breakup" }).click();
 
   await dialog
@@ -126,4 +127,24 @@ test("SRP search bar docks into navbar on scroll down, restores on scroll up, an
   await expect(
     dialog.getByRole("heading", { name: "Choose your seats" }),
   ).toBeVisible();
+});
+
+test("Travel Equal sheet opens from Booking for women without toggling switch", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/");
+  const womenSwitch = page.getByRole("switch", { name: /Booking for women/i });
+  await expect(womenSwitch).not.toBeChecked();
+  await page.getByRole("button", { name: "Know more" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByText(/TRAVEL EQUAL/i)).toBeVisible();
+  await expect(
+    sheet.getByText(/Making intercity bus travel safer/i),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(360);
+  await page.keyboard.press("Escape");
+  await expect(womenSwitch).not.toBeChecked();
 });

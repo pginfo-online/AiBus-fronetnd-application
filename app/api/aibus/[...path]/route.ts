@@ -9,7 +9,7 @@ const tokensSchema = z.object({
 });
 
 const optionalBackendAuth =
-  /^(holds|bookings(?:\/checkout-session)?|bookings\/[a-f0-9-]{36}(?:\/status)?|payments\/(?:intent|verify|resume)|tickets\/booking\/[a-f0-9-]{36}(?:\/(?:pdf|resend))?|cancellations\/[a-f0-9-]{36}(?:\/check)?)$/i;
+  /^(holds|bookings(?:\/checkout-session)?|bookings\/[a-f0-9-]{36}(?:\/status)?|payments\/(?:options|intent|verify|resume)|tickets\/booking\/[a-f0-9-]{36}(?:\/(?:pdf|resend))?|cancellations\/[a-f0-9-]{36}(?:\/check)?)$/i;
 
 const authTokenRoutes = new Set([
   "auth/otp/verify",

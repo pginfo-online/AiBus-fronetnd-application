@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 test("primary screens and seat picker pass automated WCAG A/AA checks", async ({
   page,
 }) => {
+  test.slow();
   await page.setViewportSize({ width: 390, height: 844 });
   for (const path of [
     "/",

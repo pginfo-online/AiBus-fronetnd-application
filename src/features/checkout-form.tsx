@@ -1,41 +1,29 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
-  BadgePercent,
   Check,
   CheckCircle2,
+  Mail,
+  MapPin,
+  Pencil,
+  Phone,
   Plus,
   ShieldCheck,
-  Sparkles,
   Ticket,
   UserCheck,
   Users,
-  Wallet,
-  X,
 } from "lucide-react";
 import { api, ApiError } from "@/src/api/client";
-import {
-  couponValidation,
-  offer,
-  passenger,
-  profile,
-  type Bus,
-  type Seat,
-} from "@/src/api/contracts";
+import { passenger, profile, type Bus, type Seat } from "@/src/api/contracts";
 import { Problem } from "@/src/components/state";
-import { useText } from "@/src/components/providers";
+import { usePreferences, useText } from "@/src/components/providers";
 import { normalizePhone } from "./auth";
-import {
-  daysAhead,
-  fare,
-  INDIAN_STATES,
-  sumFares,
-  type Journey,
-} from "./journey";
+import { daysAhead, displaySeatFare, fare, INDIAN_STATES } from "./journey";
 
 const gstinRegex = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
@@ -44,9 +32,11 @@ const contact = z
     name: z
       .string()
       .trim()
-      .min(2, "Enter a valid contact name (letters only).")
       .max(100)
-      .refine((v) => !/\d/.test(v), "Contact name cannot contain numbers."),
+      .refine(
+        (v) => v.length === 0 || (v.length >= 2 && !/\d/.test(v)),
+        "Enter a valid contact name (letters only).",
+      ),
     email: z.email("Enter a valid email address.").trim().max(254),
     phone: z
       .string()
@@ -57,7 +47,7 @@ const contact = z
         "Enter a valid 10-digit mobile number.",
       ),
     state: z.string().optional(),
-    couponCode: z.string().trim().max(100),
+    couponCode: z.string().trim().max(100).optional(),
     useWallet: z.boolean().optional(),
     hasGst: z.boolean().optional(),
     gstin: z.string().trim().max(15).optional(),
@@ -124,7 +114,6 @@ function isValidRealName(value: string | null | undefined): value is string {
   if (!value) return false;
   const trimmed = value.trim();
   if (trimmed.length < 2) return false;
-  // OTP signups seed placeholder names like "Traveler 3210" which fail digit validation
   if (/^Traveler(?:\s+\d+)?$/i.test(trimmed)) return false;
   return !/\d/.test(trimmed);
 }
@@ -188,38 +177,24 @@ export function usePassengers(enabled = true) {
 }
 
 export function CheckoutForm({
-  bus,
-  trip,
   seats,
   account,
+  initialValues,
   submit,
   disabled,
-  onPricingChange,
 }: {
   bus: Bus;
-  trip: Journey;
   seats: Seat[];
   account: z.infer<typeof profile>;
-  submit: (values: ContactData, expectedPayable: number) => Promise<void>;
+  initialValues?: ContactData | null;
+  submit: (values: ContactData) => Promise<void>;
   disabled: boolean;
-  onPricingChange?: (summary: {
-    totalFare: number;
-    discount: number;
-    walletUsed: number;
-    payable: number;
-  }) => void;
 }) {
   const t = useText();
   const client = useQueryClient();
   const saved = usePassengers();
-  const [couponInput, setCouponInput] = useState("");
-  const [appliedCoupon, setAppliedCoupon] = useState<{
-    code: string;
-    discountAmount: number;
-    finalPayableAmount: number;
-  } | null>(null);
-  const [couponBusy, setCouponBusy] = useState(false);
-  const [couponError, setCouponError] = useState<string | null>(null);
+  const womenOnly = usePreferences((s) => s.womenOnly);
+
   const [rememberContact, setRememberContact] = useState(true);
   const [saveNewPassengers, setSaveNewPassengers] = useState(true);
   const [addTravellerOpen, setAddTravellerOpen] = useState(false);
@@ -234,19 +209,6 @@ export function CheckoutForm({
     Record<number, string>
   >({});
   const contactCardRef = useRef<HTMLFieldSetElement>(null);
-
-  const offersQuery = useQuery({
-    queryKey: ["offers", "checkout", 6],
-    staleTime: 60_000,
-    queryFn: ({ signal }) =>
-      api("offers", z.array(offer), {
-        signal,
-        query: { category: "Bus", limit: 6, page: 1 },
-      }),
-  });
-
-  const totalSeatFare = sumFares(seats.map((s) => s.total_fare));
-  const walletBalance = Number(account.walletBalance ?? 0);
 
   const schema = contact.superRefine(({ passengers }, ctx) => {
     seats.forEach((seat, i) => {
@@ -282,13 +244,22 @@ export function CheckoutForm({
     [account.id],
   );
   const defaultName =
+    initialValues?.name ||
     profileName ||
     (isValidRealName(cachedContact?.name) ? cachedContact!.name : "") ||
     "";
-  const defaultEmail = profileEmail || cachedContact?.email || "";
-  const defaultPhone = profilePhone || cachedContact?.phone || "";
-  const defaultState = profileState || cachedContact?.state || "";
-  const hasSavedContact = Boolean(defaultName || defaultEmail || defaultPhone);
+  const defaultEmail =
+    initialValues?.email || profileEmail || cachedContact?.email || "";
+  const defaultPhone =
+    initialValues?.phone || profilePhone || cachedContact?.phone || "";
+  const defaultState =
+    initialValues?.state || profileState || cachedContact?.state || "";
+
+  const hasSavedContact = Boolean(
+    /^[6-9]\d{9}$/.test(defaultPhone) &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(defaultEmail),
+  );
+  const [editingContact, setEditingContact] = useState(!hasSavedContact);
 
   const {
     control,
@@ -298,7 +269,7 @@ export function CheckoutForm({
     formState: { errors },
   } = useForm<ContactData>({
     resolver: zodResolver(schema),
-    defaultValues: {
+    defaultValues: initialValues ?? {
       name: defaultName,
       email: defaultEmail,
       phone: defaultPhone,
@@ -316,91 +287,23 @@ export function CheckoutForm({
             ? "F"
             : s.seat_status === 2
               ? "M"
-              : ("" as unknown as "M" | "F"),
+              : womenOnly
+                ? "F"
+                : ("" as unknown as "M" | "F"),
       })),
     },
   });
 
-  const useWallet = useWatch({ control, name: "useWallet" });
   const hasGst = useWatch({ control, name: "hasGst" });
   const watchedPassengers = useWatch({ control, name: "passengers" });
+  const watchedPhone = useWatch({ control, name: "phone" });
+  const watchedEmail = useWatch({ control, name: "email" });
+  const watchedState = useWatch({ control, name: "state" });
+  const showContactForm =
+    editingContact ||
+    !hasSavedContact ||
+    Boolean(errors.phone || errors.email || errors.name);
 
-  const discount = appliedCoupon?.discountAmount ?? 0;
-  const afterCoupon = Math.max(
-    0,
-    Math.round((totalSeatFare - discount) * 100) / 100,
-  );
-  let walletUsed = 0;
-  if (useWallet && walletBalance > 0) {
-    walletUsed = Math.min(walletBalance, afterCoupon);
-    if (afterCoupon - walletUsed > 0 && afterCoupon - walletUsed < 1) {
-      walletUsed = Math.max(0, afterCoupon - 1);
-    }
-    walletUsed = Math.round(walletUsed * 100) / 100;
-  }
-  const payable = Math.max(
-    0,
-    Math.round((afterCoupon - walletUsed) * 100) / 100,
-  );
-
-  useEffect(() => {
-    onPricingChange?.({
-      totalFare: totalSeatFare,
-      discount,
-      walletUsed,
-      payable: afterCoupon,
-    });
-  }, [totalSeatFare, discount, walletUsed, afterCoupon, onPricingChange]);
-
-  async function applyCoupon(codeOverride?: string) {
-    const code = (codeOverride ?? couponInput).trim().toUpperCase();
-    if (!code) return;
-    setCouponInput(code);
-    setCouponBusy(true);
-    setCouponError(null);
-    try {
-      const res = await api("coupons/validate", couponValidation, {
-        method: "POST",
-        body: {
-          code,
-          totalFare: totalSeatFare,
-          operatorName: bus.CompanyName,
-          fromCityId: trip.fromCityId,
-          toCityId: trip.toCityId,
-          busId: bus.RouteBusId,
-        },
-      });
-      setAppliedCoupon({
-        code: res.coupon.code,
-        discountAmount: res.discountAmount,
-        finalPayableAmount: res.finalPayableAmount,
-      });
-      setValue("couponCode", res.coupon.code);
-    } catch (err) {
-      setAppliedCoupon(null);
-      setValue("couponCode", "");
-      setCouponError(
-        err instanceof ApiError
-          ? err.message ||
-              t(
-                "Coupon is invalid or not eligible for this trip.",
-                "यह कूपन इस यात्रा के लिए मान्य नहीं है।",
-              )
-          : t("Could not verify coupon right now.", "कूपन सत्यापित नहीं हो सका।"),
-      );
-    } finally {
-      setCouponBusy(false);
-    }
-  }
-
-  function removeCoupon() {
-    setAppliedCoupon(null);
-    setCouponInput("");
-    setCouponError(null);
-    setValue("couponCode", "");
-  }
-
-  const availableOffers = offersQuery.data ?? [];
   const selectedSavedCount = Object.keys(assignedSavedIds).length;
 
   function assignSavedPassengerToSeat(
@@ -440,7 +343,9 @@ export function CheckoutForm({
               ? "F"
               : seat?.seat_status === 2
                 ? "M"
-                : ("" as unknown as "M" | "F"),
+                : womenOnly
+                  ? "F"
+                  : ("" as unknown as "M" | "F"),
         },
         { shouldDirty: true },
       );
@@ -520,21 +425,31 @@ export function CheckoutForm({
   }
 
   async function handleCheckoutSubmit(values: ContactData) {
+    const effectiveName =
+      values.name.trim() ||
+      values.passengers[0]?.name.trim() ||
+      profileName ||
+      "Traveller";
+    const resolvedValues: ContactData = {
+      ...values,
+      name: effectiveName,
+    };
+
     if (rememberContact) {
       writeCachedContact(account.id, {
-        name: values.name,
-        email: values.email,
-        phone: values.phone,
-        state: values.state,
+        name: resolvedValues.name,
+        email: resolvedValues.email,
+        phone: resolvedValues.phone,
+        state: resolvedValues.state,
       });
 
-      const cleanName = values.name.trim();
+      const cleanName = resolvedValues.name.trim();
       const parts = cleanName.split(/\s+/);
       const nextFirst = parts[0] || "";
       const nextLast = parts.slice(1).join(" ");
-      const nextEmail = values.email.trim().toLowerCase();
-      const nextPhone = normalizePhone(values.phone);
-      const nextState = values.state || "";
+      const nextEmail = resolvedValues.email.trim().toLowerCase();
+      const nextPhone = normalizePhone(resolvedValues.phone);
+      const nextState = resolvedValues.state || "";
 
       const needsProfileSync =
         !isValidRealName(profileNameRaw) ||
@@ -570,7 +485,7 @@ export function CheckoutForm({
 
     if (saveNewPassengers) {
       const existing = saved.data ?? [];
-      for (const pax of values.passengers) {
+      for (const pax of resolvedValues.passengers) {
         const cleanName = pax.name.trim();
         const duplicate = existing.some(
           (row) => row.name.trim().toLowerCase() === cleanName.toLowerCase(),
@@ -595,7 +510,7 @@ export function CheckoutForm({
       }
     }
 
-    await submit(values, afterCoupon);
+    await submit(resolvedValues);
   }
 
   return (
@@ -620,7 +535,7 @@ export function CheckoutForm({
         </span>
       </div>
 
-      {/* Contact Details */}
+      {/* Contact Details — RedBus compact summary when saved, expandable to edit */}
       <fieldset
         ref={contactCardRef}
         disabled={disabled}
@@ -630,112 +545,166 @@ export function CheckoutForm({
           <div>
             <legend>{t("Contact details", "संपर्क विवरण")}</legend>
             <p className="muted rb-card-sub">
-              {t(
-                "Your e-ticket and live boarding updates will be sent here.",
-                "आपका टिकट और लाइव अपडेट यहाँ भेजे जाएंगे।",
-              )}
+              {t("Ticket details will be sent to", "टिकट विवरण यहाँ भेजे जाएंगे")}
             </p>
           </div>
           {hasSavedContact && (
-            <span className="rb-saved-contact-pill">
-              <UserCheck size={13} aria-hidden />
-              {t("Saved contact applied", "सहेजा गया संपर्क लागू")}
-            </span>
+            <button
+              type="button"
+              className="rb-edit-link-btn"
+              onClick={() => setEditingContact(!showContactForm)}
+            >
+              <Pencil size={13} aria-hidden />
+              <span>
+                {showContactForm ? t("Done", "हो गया") : t("Edit", "बदलें")}
+              </span>
+            </button>
           )}
         </div>
-        <div className="two-cols">
-          <label>
-            {t("Contact name", "संपर्क नाम")}
-            <input
-              autoComplete="name"
-              placeholder="e.g. Rahul Sharma"
-              {...register("name")}
-              aria-invalid={!!errors.name}
-            />
-            {errors.name && (
-              <small className="field-error" role="alert">
-                {errors.name.message}
-              </small>
+
+        {!showContactForm ? (
+          <div className="rb-contact-summary-rows">
+            <div className="rb-contact-summary-row">
+              <Phone size={15} aria-hidden />
+              <span>+91 {watchedPhone || defaultPhone}</span>
+            </div>
+            <div className="rb-contact-summary-row">
+              <Mail size={15} aria-hidden />
+              <span>{watchedEmail || defaultEmail}</span>
+            </div>
+            {(watchedState || defaultState) && (
+              <div className="rb-contact-summary-row">
+                <MapPin size={15} aria-hidden />
+                <span>{watchedState || defaultState}</span>
+              </div>
             )}
-          </label>
-          <label>
-            {t("Email ID", "ईमेल आईडी")}
-            <input
-              type="email"
-              autoComplete="email"
-              placeholder="you@example.com"
-              {...register("email")}
-              aria-invalid={!!errors.email}
-            />
-            {errors.email && (
-              <small className="field-error" role="alert">
-                {errors.email.message}
-              </small>
-            )}
-          </label>
-        </div>
-        <div className="two-cols">
-          <label>
-            {t("Mobile number", "मोबाइल नंबर")}
-            <input
-              type="tel"
-              inputMode="numeric"
-              autoComplete="tel-national"
-              placeholder="9876543210"
-              {...register("phone", {
-                onChange: (e) => {
-                  const clean = normalizePhone(e.target.value);
-                  if (clean !== e.target.value && e.target.value.length > 10) {
-                    setValue("phone", clean, { shouldDirty: true });
-                  }
-                },
-              })}
-              aria-invalid={!!errors.phone}
-            />
-            {errors.phone && (
-              <small className="field-error" role="alert">
-                {errors.phone.message}
-              </small>
-            )}
-          </label>
-          <label>
-            {t("State of residence", "निवास राज्य")}{" "}
-            <span className="muted">
-              ({t("For GST invoice", "जीएसटी के लिए")})
-            </span>
-            <select {...register("state")}>
-              <option value="">
-                {t("Select state (optional)", "राज्य चुनें (वैकल्पिक)")}
-              </option>
-              {INDIAN_STATES.map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <label className="rb-gst-toggle">
-          <input
-            type="checkbox"
-            checked={rememberContact}
-            onChange={(e) => setRememberContact(e.target.checked)}
-            disabled={disabled}
-          />
-          <span>
-            {t(
-              "Securely save contact details to my profile for faster future checkouts",
-              "भविष्य की तेज़ बुकिंग के लिए संपर्क विवरण मेरी प्रोफ़ाइल में सुरक्षित सहेजें",
-            )}
-          </span>
-        </label>
+            <div className="rb-saved-contact-banner">
+              <UserCheck size={14} aria-hidden />
+              <span>
+                {t(
+                  "Instant ticket & boarding alerts enabled",
+                  "तुरंत टिकट और बोर्डिंग अलर्ट सक्रिय",
+                )}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="rb-contact-grid">
+              <label className="rb-phone-field-label">
+                <span>
+                  {t("Phone", "मोबाइल नंबर")} <abbr title="required">*</abbr>
+                </span>
+                <div className="rb-phone-joined">
+                  <span className="rb-country-box">+91 (IND)</span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    placeholder="8010097706"
+                    {...register("phone", {
+                      onChange: (e) => {
+                        const clean = normalizePhone(e.target.value);
+                        if (
+                          clean !== e.target.value &&
+                          e.target.value.length > 10
+                        ) {
+                          setValue("phone", clean, { shouldDirty: true });
+                        }
+                      },
+                    })}
+                    aria-invalid={!!errors.phone}
+                  />
+                </div>
+                {errors.phone && (
+                  <small className="field-error" role="alert">
+                    {errors.phone.message}
+                  </small>
+                )}
+              </label>
+
+              <label>
+                <span>
+                  {t("Email ID", "ईमेल आईडी")} <abbr title="required">*</abbr>
+                </span>
+                <input
+                  type="email"
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  {...register("email")}
+                  aria-invalid={!!errors.email}
+                />
+                {errors.email && (
+                  <small className="field-error" role="alert">
+                    {errors.email.message}
+                  </small>
+                )}
+              </label>
+            </div>
+
+            <div className="two-cols">
+              <label>
+                <span>
+                  {t("State of Residence", "निवास राज्य")}{" "}
+                  <small className="muted">
+                    ({t("Required for GST Tax Invoicing", "जीएसटी चालान के लिए")}
+                    )
+                  </small>
+                </span>
+                <select {...register("state")}>
+                  <option value="">
+                    {t("Select state of residence", "राज्य चुनें")}
+                  </option>
+                  {INDIAN_STATES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                <span>
+                  {t("Contact name", "संपर्क नाम")}{" "}
+                  <small className="muted">({t("Optional", "वैकल्पिक")})</small>
+                </span>
+                <input
+                  autoComplete="name"
+                  placeholder="e.g. Rahul Sharma"
+                  {...register("name")}
+                  aria-invalid={!!errors.name}
+                />
+                {errors.name && (
+                  <small className="field-error" role="alert">
+                    {errors.name.message}
+                  </small>
+                )}
+              </label>
+            </div>
+
+            <label className="rb-gst-toggle">
+              <input
+                type="checkbox"
+                checked={rememberContact}
+                onChange={(e) => setRememberContact(e.target.checked)}
+                disabled={disabled}
+              />
+              <span>
+                {t(
+                  "Save contact details to my profile for faster future bookings",
+                  "भविष्य की तेज़ बुकिंग के लिए संपर्क विवरण मेरी प्रोफ़ाइल में सहेजें",
+                )}
+              </span>
+            </label>
+          </>
+        )}
       </fieldset>
 
       {saved.isError && (
         <Problem error={saved.error} retry={() => void saved.refetch()} />
       )}
 
-      {/* Co-Travellers Quick Selection Panel (ref-8 design) */}
+      {/* Co-Travellers Quick Selection Panel */}
       <section className="rb-form-card stack rb-cotravellers-card">
         <div className="rb-card-head-row">
           <div>
@@ -797,13 +766,14 @@ export function CheckoutForm({
                       type="button"
                       className={
                         newTravellerGender === g
-                          ? "ab-gender-pill active"
-                          : "ab-gender-pill"
+                          ? "rb-gender-radio active"
+                          : "rb-gender-radio"
                       }
                       onClick={() => setNewTravellerGender(g)}
                       disabled={addTravellerBusy}
                     >
-                      {genderLabels[g]}
+                      <span>{genderLabels[g]}</span>
+                      <span className="rb-radio-ring" aria-hidden />
                     </button>
                   ))}
                 </div>
@@ -886,12 +856,13 @@ export function CheckoutForm({
         )}
       </section>
 
-      {/* Passenger Details */}
+      {/* Passenger Details (base fare only, NO taxes shown) */}
       {seats.map((seat, i) => {
         const issues = errors.passengers?.[i];
         const restrictedGender =
           seat.seat_status === 3 ? "F" : seat.seat_status === 2 ? "M" : null;
         const currentGender = watchedPassengers?.[i]?.gender;
+        const seatBaseFare = displaySeatFare(seat);
 
         return (
           <fieldset
@@ -902,9 +873,12 @@ export function CheckoutForm({
             <legend>
               {t(`Passenger ${i + 1}`, `यात्री ${i + 1}`)} ·{" "}
               <span className="rb-seat-pill">
-                {t("Seat", "सीट")} {seat.seat_no}
+                {t("Seat", "सीट")} {seat.seat_no},{" "}
+                {seat.deck === 2
+                  ? t("Upper Deck", "ऊपरी डेक")
+                  : t("Lower Deck", "निचला डेक")}
               </span>{" "}
-              · {fare(seat.total_fare)}
+              · {fare(seatBaseFare)}
               {restrictedGender && (
                 <span
                   className={
@@ -957,9 +931,11 @@ export function CheckoutForm({
 
             <div className="three-cols">
               <label>
-                {t("Name", "नाम")}
+                <span>
+                  {t("Name", "नाम")} <abbr title="required">*</abbr>
+                </span>
                 <input
-                  placeholder="Full name"
+                  placeholder={t("Enter your Name", "पूरा नाम दर्ज करें")}
                   {...register(`passengers.${i}.name`)}
                   aria-invalid={!!issues?.name}
                 />
@@ -970,13 +946,15 @@ export function CheckoutForm({
                 )}
               </label>
               <label>
-                {t("Age", "उम्र")}
+                <span>
+                  {t("Age", "उम्र")} <abbr title="required">*</abbr>
+                </span>
                 <input
                   type="number"
                   inputMode="numeric"
                   min="1"
                   max="120"
-                  placeholder="Age"
+                  placeholder={t("Enter Age", "उम्र दर्ज करें")}
                   {...register(`passengers.${i}.age`, { valueAsNumber: true })}
                   aria-invalid={!!issues?.age}
                 />
@@ -987,9 +965,11 @@ export function CheckoutForm({
                 )}
               </label>
               <div className="ab-gender-field">
-                <span className="ab-field-title">{t("Gender", "लिंग")}</span>
+                <span className="ab-field-title">
+                  {t("Gender", "लिंग")} <abbr title="required">*</abbr>
+                </span>
                 <div
-                  className="ab-gender-pills"
+                  className="rb-gender-radio-group"
                   role="group"
                   aria-label={t("Gender", "लिंग")}
                 >
@@ -1001,7 +981,7 @@ export function CheckoutForm({
                         type="button"
                         aria-pressed={checked}
                         className={
-                          checked ? "ab-gender-pill active" : "ab-gender-pill"
+                          checked ? "rb-gender-radio active" : "rb-gender-radio"
                         }
                         onClick={() =>
                           setValue(`passengers.${i}.gender`, key, {
@@ -1010,7 +990,8 @@ export function CheckoutForm({
                           })
                         }
                       >
-                        {genderLabels[key]}
+                        <span>{genderLabels[key]}</span>
+                        <span className="rb-radio-ring" aria-hidden />
                       </button>
                     );
                   })}
@@ -1043,121 +1024,6 @@ export function CheckoutForm({
         </span>
       </label>
 
-      {/* Coupon Code & Available Offers */}
-      <div className="rb-form-card stack">
-        <div className="rb-coupon-head">
-          <BadgePercent size={18} aria-hidden />
-          <strong>{t("Have a coupon code?", "क्या आपके पास कूपन कोड है?")}</strong>
-        </div>
-        {appliedCoupon ? (
-          <div className="rb-coupon-applied">
-            <div>
-              <strong>{appliedCoupon.code}</strong>
-              <small>
-                {t(
-                  `Saved ${fare(appliedCoupon.discountAmount)} on this booking`,
-                  `${fare(appliedCoupon.discountAmount)} की बचत`,
-                )}
-              </small>
-            </div>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={removeCoupon}
-              aria-label="Remove coupon"
-            >
-              <X size={15} aria-hidden />
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="rb-coupon-row">
-              <input
-                value={couponInput}
-                onChange={(e) => {
-                  const val = e.target.value.toUpperCase();
-                  setCouponInput(val);
-                  setCouponError(null);
-                }}
-                placeholder={t("Enter coupon code", "कूपन कोड दर्ज करें")}
-                maxLength={40}
-                disabled={disabled || couponBusy}
-              />
-              <button
-                type="button"
-                className="button secondary pill-btn"
-                disabled={disabled || couponBusy || !couponInput.trim()}
-                onClick={() => void applyCoupon()}
-              >
-                {couponBusy ? t("Checking…", "जांच…") : t("Apply", "लागू करें")}
-              </button>
-            </div>
-
-            {availableOffers.length > 0 && (
-              <div className="ab-checkout-offers">
-                <small className="muted">
-                  <Sparkles size={12} aria-hidden />{" "}
-                  {t("Available offers:", "उपलब्ध ऑफ़र:")}
-                </small>
-                <div className="ab-checkout-offer-chips">
-                  {availableOffers.map((item) => (
-                    <button
-                      key={item.code}
-                      type="button"
-                      className="ab-offer-quick-chip"
-                      disabled={disabled || couponBusy}
-                      onClick={() => void applyCoupon(item.code)}
-                      title={item.title}
-                    >
-                      <strong>{item.code}</strong>
-                      <span>{item.discountBadge}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
-        )}
-        {couponError && (
-          <small className="field-error" role="alert">
-            {couponError}
-          </small>
-        )}
-        {!appliedCoupon && couponInput.trim().length > 0 && !couponError && (
-          <small className="muted">
-            {t(
-              "Tap Apply to activate this coupon before continuing.",
-              "जारी रखने से पहले इस कूपन को लागू करने के लिए Apply दबाएं।",
-            )}
-          </small>
-        )}
-      </div>
-
-      {walletBalance > 0 && (
-        <label className="rb-wallet-toggle-card">
-          <div className="rb-wallet-toggle-left">
-            <Wallet size={18} aria-hidden />
-            <div>
-              <strong>{t("Use AiBus Wallet", "AiBus वॉलेट उपयोग करें")}</strong>
-              <small className="muted">
-                {t(
-                  `Available balance: ${fare(walletBalance)}`,
-                  `उपलब्ध बैलेंस: ${fare(walletBalance)}`,
-                )}
-                {useWallet && walletUsed > 0
-                  ? ` · Using ${fare(walletUsed)}`
-                  : ""}
-              </small>
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            {...register("useWallet")}
-            disabled={disabled}
-          />
-        </label>
-      )}
-
       {/* GST Details */}
       <div className="rb-form-card stack">
         <label className="rb-gst-toggle">
@@ -1172,7 +1038,7 @@ export function CheckoutForm({
         {hasGst && (
           <div className="two-cols">
             <label>
-              GSTIN
+              GSTIN *
               <input
                 placeholder="22AAAAA0000A1Z5"
                 maxLength={15}
@@ -1186,7 +1052,7 @@ export function CheckoutForm({
               )}
             </label>
             <label>
-              {t("Company name", "कंपनी का नाम")}
+              {t("Business Name", "कंपनी का नाम")} *
               <input
                 placeholder="Registered legal name"
                 {...register("gstCompany")}
@@ -1202,32 +1068,19 @@ export function CheckoutForm({
         )}
       </div>
 
-      <div className="rb-fare-summary-box">
-        <div className="rb-fare-line">
-          <span>{t("Ticket fare", "टिकट किराया")}</span>
-          <span>{fare(totalSeatFare)}</span>
-        </div>
-        {discount > 0 && (
-          <div className="rb-fare-line green">
-            <span>{t("Coupon discount", "कूपन छूट")}</span>
-            <span>-{fare(discount)}</span>
-          </div>
-        )}
-        {walletUsed > 0 && (
-          <div className="rb-fare-line green">
-            <span>{t("AiBus Wallet", "AiBus वॉलेट")}</span>
-            <span>-{fare(walletUsed)}</span>
-          </div>
-        )}
-        <div className="rb-fare-line total">
-          <strong>
-            {payable === 0
-              ? t("Paid via AiBus Wallet", "वॉलेट से भुगतान")
-              : t("Payable via Cashfree", "Cashfree द्वारा देय")}
-          </strong>
-          <strong>{fare(payable)}</strong>
-        </div>
-      </div>
+      <p className="rb-legal-accept muted">
+        {t(
+          "By clicking 'Continue booking', I accept",
+          "आगे बढ़कर, मैं स्वीकार करता/करती हूँ",
+        )}{" "}
+        <Link href="/cancellation-policy">
+          {t("Terms & conditions", "नियम और शर्तें")}
+        </Link>{" "}
+        ·{" "}
+        <Link href="/cancellation-policy">
+          {t("Privacy policy", "गोपनीयता नीति")}
+        </Link>
+      </p>
     </form>
   );
 }
